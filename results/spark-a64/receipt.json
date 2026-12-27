@@ -1,0 +1,144 @@
+{
+  "schema": "omega-vs-ftlc.spark-a64.receipt.v1",
+  "verified_on_utc": "2026-12-27",
+  "environment_label": "PHYSICAL",
+  "host": {
+    "hostname": "spark-b87b",
+    "uname": "Linux spark-b87b 7.0.0-1019-nvidia #19~24.04.2-Ubuntu SMP PREEMPT_DYNAMIC aarch64 GNU/Linux",
+    "cpu_architecture": "aarch64",
+    "cpu_topology": "NVIDIA DGX Spark Grace 20-core (10x Arm Cortex-X925 max 3900 MHz on CPUs 5-9,15-19 + 10x Arm Cortex-A725 max 2808 MHz on CPUs 0-4,10-14)",
+    "single_core_pin": "taskset -c 5 (Arm Cortex-X925 @ 3900 MHz)",
+    "l1d_cache": "1.3 MiB (20 instances)",
+    "l2_cache": "25 MiB (20 instances)",
+    "l3_cache": "24 MiB (2 instances)"
+  },
+  "compilers": {
+    "omega_2_1_0_a64": {
+      "path": "/home/drakestapleton/work/ftlc-bench-env/bin/omc-2.1.0-a64",
+      "omega_mv_commit": "cfc914422c18f360aefca9f8a13630f96fbd0864",
+      "sha256": "3b93b81339baf172f3a9a023f68c83ef50b4a545c84554d9c5c75c939bc87bd0",
+      "source_om": "/home/drakestapleton/work/ftlc-bench-env/src/omc-2.1.0.om",
+      "source_sha256": "d822b484d1af0d7bc7f6ddc57a416ff6603d8870228f3bec50eeee5d541a6470",
+      "source_loc": 47519,
+      "source_bytes": 925150
+    },
+    "omega_2_1_0_x86_64": {
+      "path": "/home/drakestapleton/work/ftlc-bench-env/bin/omc-2.1.0-x86_64",
+      "sha256": "a0160514321ffe5fafd3a6053b1847a91fa7dc3647895a93dc1d5858ade1f16f"
+    },
+    "ftlc_0_4_28_a64": {
+      "path": "/home/drakestapleton/work/ftlc-bench-env/bin/ftlc-a64-linux",
+      "version": "ftlc 0.4.28 (a64-linux, experimental)",
+      "repo_commit": "17864652475cad8da4daf2b5b71571fd75eecd27",
+      "sha256": "fec8eab0f11e528699080b9fb5a4b015d2828ad5bbcffb417e34193aec99351f"
+    },
+    "gcc": {
+      "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+    },
+    "clang": {
+      "version": "Ubuntu clang version 18.1.3 (1ubuntu1)"
+    }
+  },
+  "upstream_repos": {
+    "CRoaring": "fdc494688420921a11ba9f241d344f42c7a92c4b",
+    "streamvbyte": "6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195",
+    "xor_singleheader": "5426b7d84994ecf60e596fde8ae70bc1ae7a9720",
+    "fastbase64": "a2e0967dfcb8f0129ea45b9b24cc410e4cac117f",
+    "fastmod": "1f3f5dc81e561a9b02a19a59cd577aa413799c96",
+    "fast_float": "4cac4cd08c48fc7aa985136383734cbdbd3e3c11",
+    "simdutf": "7f7fa3bb70c1e2ca1c883ca89ec3529df6003436",
+    "simdjson": "200139f9d3086e2de3275b8af65ebbcd6b61e590",
+    "ftlc": "17864652475cad8da4daf2b5b71571fd75eecd27"
+  },
+  "datasets": {
+    "dir": "/home/drakestapleton/work/ftlc-bench-env/data",
+    "manifest_sha256": "befae9e1f74dad3cee4aed88f6f9d9cd8881de0a70418ed03c58a7af177613b5",
+    "canada_txt_sha256": "157834558e841b454a507d76f1744136afb192db4006a532205bb5defcbe93a0",
+    "mesh_txt_sha256": "8d2adfc655583b7259c18de73f9b0833cdec9fa60b369208e4e0fd034797d341",
+    "twitter_json_sha256": "30721e496a8d73cfc50658923c34eb2c0fbe15ee6835005e43ee624d8dedf200",
+    "citm_catalog_json_sha256": "a73e7a883f6ea8de113dff59702975e60119b4b58d451d518a929f31c92e2059",
+    "croaring_census1881_concat_sha256": "30c282789e5c618681319c363fe7c1cfad73784681c5c1bca9854c45730776cc",
+    "croaring_weather_sept_85_concat_sha256": "4ee9b6be2e3f5b7b975d273eabb1f59d8cf5aa86ddc4b5166f2a499405087051",
+    "utf8_corpus_file_count": 28
+  },
+  "artifacts": {
+    "c_track_emitter_om": {
+      "path": "c-track/emit_c_bench.om",
+      "sha256": "b52117173e9c2222f340920b8cc4806e5a848d50f8289ac4dbd6a1ed596bb244",
+      "omega_inspector_strict": "CLEAN",
+      "targets_verified": ["a64linux", "x86linux"]
+    },
+    "self_build_tsv": {
+      "path": "results/spark-a64/self_build.tsv",
+      "sha256": "f27851aa57dc8c6978e38b8d048efdbb15cc730828ea18aba0e37155cef80aa9"
+    },
+    "baseline_c_cpp_tsv": {
+      "path": "results/spark-a64/baseline_c_cpp.tsv",
+      "sha256": "5acc8b85110b7a030251d378d58a409f1a5751d90faaa68c742e291a867ce66c"
+    },
+    "track_a_c_tsv": {
+      "path": "results/spark-a64/track_a_c.tsv",
+      "sha256": "56ee2383cb7ee69b1935f5912ecc029c8a5ab2f086f3dab275c08e260f5f64d4"
+    },
+    "tests_pass_tsv": {
+      "path": "results/spark-a64/tests_pass.tsv",
+      "sha256": "13b8596957ea57e39bdce7ad925cb351da821caa48fcbf8d57109415635c8cb4"
+    }
+  },
+  "reference_checksums": {
+    "croaring_5rep_sinks": {
+      "census1881_or_successive": 10038455,
+      "census1881_and_cardinality": 115,
+      "weather_sept_85_or_successive": 123645010,
+      "weather_sept_85_and_cardinality": 3210095
+    },
+    "fast_float_canada": {
+      "count": 111126,
+      "ieee754_bits_xor": "0x8030ae2ee7885824",
+      "ieee754_bits_fnv1a": "0x0c342bd83ba25019",
+      "max_bits": "0x4054c749be8ff330",
+      "sum_bits": "0xc1334f7b1bdfd150"
+    },
+    "fastbase64_32k_xorshift64": {
+      "len": 32768,
+      "b64len": 43692,
+      "fnv1a_in": "0xe35829061d5e46ab",
+      "fnv1a_b64": "0xdc1e97e76a5972fc",
+      "fnv1a_dec": "0xe35829061d5e46ab"
+    },
+    "simdjson": {
+      "twitter_partial_tweets_checksum": "13693999927316416512",
+      "twitter_minified_bytes": 466906,
+      "citm_catalog_minified_bytes": 500299
+    },
+    "track_a_identical_c_exit_codes": {
+      "fastmod_bench": 21,
+      "streamvbyte_bench": 228,
+      "xor_filter_bench": 66,
+      "base64_bench": 195,
+      "bitmap_ops_bench": 43,
+      "uncol_mix": 241,
+      "uncol_gcd": 21
+    }
+  },
+  "mutation_self_check_track_a": {
+    "killed": 5,
+    "total": 5,
+    "mutants": [
+      {"benchmark": "fastmod_bench", "mutation": "compute_m_u32 +1 -> +0", "orig_rc": 21, "mut_rc": 1, "status": "KILLED"},
+      {"benchmark": "streamvbyte_bench", "mutation": "mask_for_code 0xFFFF -> 0x7FFF", "orig_rc": 228, "mut_rc": 1, "status": "KILLED"},
+      {"benchmark": "xor_filter_bench", "mutation": "xor_probe fp -> fp ^ 1", "orig_rc": 66, "mut_rc": 1, "status": "KILLED"},
+      {"benchmark": "base64_bench", "mutation": "b64_enc6 +65 -> +66", "orig_rc": 195, "mut_rc": 1, "status": "KILLED"},
+      {"benchmark": "bitmap_ops_bench", "mutation": "popcnt64 0x5555...5555 -> 0x5555...5554", "orig_rc": 43, "mut_rc": 52, "status": "KILLED"}
+    ]
+  },
+  "commands": [
+    "taskset -c 5 ~/work/ftlc-bench-env/bin/omc-2.1.0-a64 < ~/work/ftlc-bench-env/src/omc-2.1.0.om > ~/work/ftlc-bench-env/build/omc-gen1.bin",
+    "taskset -c 5 ~/work/ftlc-bench-env/bin/ftlc-a64-linux --cache=off -j 1 -std=c++23 -O3 -DFTL_ARCH_A64 -DFTL_OS_LINUX -fsigned-char -Isrc -I$GEN src/unity.cpp -o $OUT/ftlc-self-j1",
+    "bash ~/work/ftlc-bench-env/build/run_core8_compile.sh",
+    "bash ~/work/ftlc-bench-env/build/run_core8_runtime.sh",
+    "bash ~/work/ftlc-bench-env/build/run_track_a.sh",
+    "bash ~/work/ftlc-bench-env/build/run_tests.sh"
+  ],
+  "effect": "100% (5 of 5 spark-base deliverables verified on PHYSICAL Spark AArch64; 4 of 8 upstream C/C++ libraries fail unpatched on ftlc-a64-linux due to missing arm_neon.h, documented honestly)"
+}

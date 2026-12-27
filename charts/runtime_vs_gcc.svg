@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 840" width="1040" height="840" role="img">
+<style>
+.sans { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+</style>
+<rect x="0" y="0" width="1040" height="840" fill="#0a0a0f"/>
+<rect x="16" y="16" width="1008" height="808" rx="12" fill="#14141f" stroke="#262638" stroke-width="1"/>
+<text x="44" y="50" class="mono" font-size="11" font-weight="600" letter-spacing="2" fill="#63b3ed">PHYSICAL DGX SPARK AARCH64 (CORTEX-X925)</text>
+<text x="44" y="80" class="sans" font-size="22" font-weight="700" fill="#ffffff">Runtime Speed Relative to GCC -O3 Across Core 8 Workloads</text>
+<text x="44" y="103" class="sans" font-size="13" fill="#9ca3af">Higher is faster. 1.00x = GCC 13.3 (-O3 -march=native NEON). FTLC fails 4/8 unpatched due to missing arm_neon.h.</text>
+<rect x="44" y="122" width="12" height="12" rx="3" fill="#3987e5"/>
+<text x="62" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">Omega 2.1.0 (Track B)</text>
+<rect x="235" y="122" width="12" height="12" rx="3" fill="#d95926"/>
+<text x="253" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">FTLC v0.4.28 (unpatched)</text>
+<text x="996" y="132" text-anchor="end" class="mono" font-size="11" fill="#8b92a8">Speed relative to GCC -O3 (x)</text>
+<line x1="245" y1="156" x2="245" y2="762" stroke="#363652" stroke-width="1"/>
+<text x="245" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0</text>
+<line x1="361" y1="156" x2="361" y2="762" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="361" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0.4</text>
+<line x1="477" y1="156" x2="477" y2="762" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="477" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0.8</text>
+<line x1="593" y1="156" x2="593" y2="762" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="593" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">1.2</text>
+<line x1="709" y1="156" x2="709" y2="762" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="709" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">1.6</text>
+<line x1="825" y1="156" x2="825" y2="762" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="825" y="780" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">2</text>
+<text x="231" y="193" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">CRoaring (census1881 or)</text>
+<rect x="245" y="166" width="449" height="20" rx="4" fill="#3987e5"/>
+<text x="702" y="180" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1.55x (171 us)</text>
+<rect x="245" y="191" width="449" height="20" rx="4" fill="#d95926"/>
+<text x="702" y="205" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1.55x (170 us)</text>
+<line x1="44" y1="223" x2="996" y2="223" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="259" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">CRoaring (weather and_card)</text>
+<rect x="245" y="232" width="168" height="20" rx="4" fill="#3987e5"/>
+<text x="421" y="246" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.58x (6.25 ms)</text>
+<rect x="245" y="257" width="171" height="20" rx="4" fill="#d95926"/>
+<text x="424" y="271" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.59x (6.17 ms)</text>
+<line x1="44" y1="289" x2="996" y2="289" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="325" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">fastmod (vs hw rem/mod)</text>
+<rect x="245" y="298" width="287" height="20" rx="4" fill="#3987e5"/>
+<text x="540" y="312" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.99x (3.95x vs hw)</text>
+<rect x="245" y="323" width="107" height="20" rx="4" fill="#d95926"/>
+<text x="360" y="337" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.37x (1.50x vs hw)</text>
+<line x1="44" y1="355" x2="996" y2="355" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="391" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">xor_filter (bf8 build)</text>
+<rect x="245" y="364" width="232" height="20" rx="4" fill="#3987e5"/>
+<text x="485" y="378" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.80x (42.6 ns/key)</text>
+<rect x="245" y="389" width="374" height="20" rx="4" fill="#d95926"/>
+<text x="627" y="403" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1.29x (26.4 ns/key)</text>
+<line x1="44" y1="421" x2="996" y2="421" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="457" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">fastbase64 (encode 32K)</text>
+<rect x="245" y="430" width="110" height="20" rx="4" fill="#3987e5"/>
+<text x="363" y="444" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.38x (2.97 GB/s)</text>
+<rect x="245" y="455" width="159" height="20" rx="4" fill="#d95926"/>
+<text x="412" y="469" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.55x (4.26 GB/s)</text>
+<line x1="44" y1="487" x2="996" y2="487" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="523" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">streamvbyte (log dec)</text>
+<rect x="245" y="496" width="23" height="20" rx="4" fill="#3987e5"/>
+<text x="276" y="510" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.08x (2.67 GB/s; 11.3 small)</text>
+<rect x="245" y="521" width="44" height="20" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="535" class="mono" font-size="11" font-weight="500" fill="#d1d5db">FAIL_BUILD (no arm_neon.h)</text>
+<line x1="44" y1="553" x2="996" y2="553" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="589" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">fast_float (canada.txt)</text>
+<rect x="245" y="562" width="101" height="20" rx="4" fill="#3987e5"/>
+<text x="354" y="576" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.35x (798 MB/s, 0-ULP)</text>
+<rect x="245" y="587" width="44" height="20" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="601" class="mono" font-size="11" font-weight="500" fill="#d1d5db">FAIL_BUILD (no arm_neon.h)</text>
+<line x1="44" y1="619" x2="996" y2="619" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="655" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">simdutf (utf8-&gt;utf16le)</text>
+<rect x="245" y="628" width="107" height="20" rx="4" fill="#3987e5"/>
+<text x="360" y="642" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.37x (2.08 GB/s)</text>
+<rect x="245" y="653" width="44" height="20" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="667" class="mono" font-size="11" font-weight="500" fill="#d1d5db">FAIL_BUILD (0.38x w/ -DARM64=0)</text>
+<line x1="44" y1="685" x2="996" y2="685" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="721" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">simdjson (twitter extract)</text>
+<rect x="245" y="694" width="75" height="20" rx="4" fill="#3987e5"/>
+<text x="328" y="708" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0.26x (1.80 GB/s)</text>
+<rect x="245" y="719" width="44" height="20" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="733" class="mono" font-size="11" font-weight="500" fill="#d1d5db">FAIL_BUILD (no arm_neon.h)</text>
+<line x1="535" y1="152" x2="535" y2="762" stroke="#63b3ed" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="535" y="148" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#63b3ed">GCC -O3 (1.00x)</text>
+<text x="44" y="810" class="mono" font-size="11" fill="#71718a">Sources: results/spark-a64/{baseline_c_cpp,track_b_core_c,track_b_text_simd}.tsv | fastmod normalized by speedup over hw mod/rem | Verified 2026-12-27</text>
+</svg>

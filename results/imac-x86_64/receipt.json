@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "utc_date": "2026-12-27",
+  "host_label": "PHYSICAL_AIENUX",
+  "linux_benchmark_status": "BLOCKED_OPERATOR",
+  "linux_benchmark_reason": "Physical Intel iMac (iMac18,3, MAC 78:7b:8a:bd:d0:51) is booted into bare-metal Aienux ANB1 NetBoot (aienux-netserve active, heartbeat ~1-5s) rather than Linux. ssh imac (192.168.1.196 liveuser) returns No route to host. Per hardware safety rules, UEFI/NVRAM and reboot are not touched. Linux GCC, FTLC v0.4.28, and Linux timed benchmarks on iMac require an operator reboot to Linux.",
+  "hardware": {
+    "model": "iMac18,3",
+    "board": "Mac-BE088AF8C5EB4FA2",
+    "arch": "x86_64",
+    "cpuid_vendor": "GenuineIntel",
+    "cpuid_brand": "Intel(R) Core(TM) i5-7500 CPU @ 3.40GHz",
+    "fw_vendor": "Apple",
+    "mac": "78:7b:8a:bd:d0:51",
+    "virtualization": "none"
+  },
+  "bare_metal_verification": {
+    "status": "PASS",
+    "scope": "PHYSICAL_AIENUX",
+    "tool": "aienux-verify-x86",
+    "receipt_file": "results/imac-x86_64/aienux_physical_core210_pass_receipt.txt",
+    "receipt_sha256": "129a66f894816be8d140584b19ed0c2ee8f3393e60dfc86a391a8ae403215a1c",
+    "omc_2_1_0_core_x86_64_sha256": "f640c4c9550a615007ab0864a11215c4964a9e51a2937a11444cff8cea6c4826",
+    "omc_2_1_0_core_x86_64_bytes": 1849463,
+    "omc_2_1_0_source_sha256": "d822b484d1af0d7bc7f6ddc57a416ff6603d8870228f3bec50eeee5d541a6470",
+    "hello_elf_sha256": "9f6d31c4f4b605c4b296fc89e71345676615952ecc9a1ae18831e92c671ae1a1",
+    "hello_out_sha256": "853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020",
+    "hello_compile_rc": 0,
+    "hello_run_rc": 0,
+    "neg_ctrl_rc": 3,
+    "syscalls_total": 24,
+    "note": "Omega 2.1.0 core x86-64 compiler compiled and executed natively on bare-metal Intel Core i5-7500 without Linux, glibc, or LLVM. Full 14,420,473-byte Unified Rung-6 omc-2.1.0-x86_64 exceeds link_net_bundle.om MAX_OMC (12,582,912 B), and the minimal LSTAR shim intentionally omits clock_gettime (228) and openat filesystem I/O."
+  }
+}

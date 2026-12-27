@@ -1,0 +1,1072 @@
+om2 release
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 implementation of Lemire StreamVByte (encode, decode,
+note delta encode/decode, compressedbytes, validate_stream) with 64-bit SWAR + 256-entry LUT.
+note Targets both a64linux and x86linux with zero hardcoded target directive.
+
+const N_ELEMS ulong 500000
+const N_KEYS ulong 125000
+const REPS ulong 5
+const U32_MASK ulong 4294967295
+const U64_MAX ulong 18446744073709551615
+
+global datain uint 500008
+global recov uint 500008
+global keys uchar 131072
+global data64 ulong 262144
+
+note 256-entry decode lookup tables indexed by control byte (0..255)
+global lut_tot uchar 256
+global lut_s1 uchar 256
+global lut_s2 uchar 256
+global lut_s3 uchar 256
+global lut_m0 ulong 256
+global lut_m1 ulong 256
+global lut_m2 ulong 256
+global lut_m3 ulong 256
+
+global outbuf uchar 4096
+global outpos ulong 1
+global argbuf uchar 256
+
+fn flush_out to void
+  n = get outpos 0
+  if gt n 0
+    k = write 1 outbuf 0 n
+    put outpos 0 0
+  end
+end
+
+fn putc_out c uchar to void
+  p = get outpos 0
+  if ge p 4096
+    flush_out
+    p = ulong 0
+  end
+  put outbuf p c
+  put outpos 0 add p 1
+end
+
+fn puts_out s view uchar * to void
+  n = len s
+  for i ulong n bound 4096
+    putc_out get s i
+  end
+end
+
+fn put_u64 v ulong to void
+  tmp = new uchar 24 0
+  if eq v 0
+    putc_out uchar 48
+    ret
+  end
+  k = ulong 0
+  x = v
+  while gt x 0 bound 24
+    q = div x 10
+    r = sub x mul q 10
+    put tmp k uchar add r 48
+    k = add k 1
+    x = q
+  end
+  while gt k 0 bound 24
+    k = sub k 1
+    putc_out get tmp k
+  end
+end
+
+fn has_selftest to bool
+  ac = argcnt
+  if le ac 1
+    ret false
+  end
+  for i ulong 16
+    if ge long i ac
+      break
+    end
+    if ge i 1
+      n = argread i argbuf 0 256
+      if eq n 10
+        if and eq get argbuf 0 45 eq get argbuf 1 45
+          if and eq get argbuf 2 115 eq get argbuf 3 101
+            if and eq get argbuf 4 108 eq get argbuf 5 102
+              if and eq get argbuf 6 116 eq get argbuf 7 101
+                if and eq get argbuf 8 115 eq get argbuf 9 116
+                  ret true
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  ret false
+end
+
+fn code_mask c ulong to ulong inline
+  if eq c 0
+    ret ulong 255
+  end
+  if eq c 1
+    ret ulong 65535
+  end
+  if eq c 2
+    ret ulong 16777215
+  end
+  ret ulong 4294967295
+end
+
+fn init_luts to void
+  for k ulong 256
+    c0 = and k 3
+    c1 = and shr k 2 3
+    c2 = and shr k 4 3
+    c3 = and shr k 6 3
+    l0 = add c0 1
+    l1 = add c1 1
+    l2 = add c2 1
+    l3 = add c3 1
+    tot = add add l0 l1 add l2 l3
+    put lut_tot k uchar tot
+    put lut_s1 k uchar shl l0 3
+    put lut_s2 k uchar shl add l0 l1 3
+    put lut_s3 k uchar shl add add l0 l1 l2 3
+    put lut_m0 k code_mask c0
+    put lut_m1 k code_mask c1
+    put lut_m2 k code_mask c2
+    put lut_m3 k code_mask c3
+  end
+end
+
+note Branchless byte-length code in 0..3 using hardware CLZ:
+note clz(v | 1) is 56..63 for 1B, 48..55 for 2B, 40..47 for 3B, 32..39 for 4B.
+fn svb_code v ulong to ulong inline
+  ret sub 7 shr clz or v 1 3
+end
+
+note ---- StreamVByte Encode (keys[] + packed little-endian data64[]) ----
+note Returns total compressed bytes = keyLen + dataBytes.
+fn svb_encode count ulong to ulong
+  if eq count 0
+    ret 0
+  end
+  key_len = shr add count 3 2
+  quads = shr count 2
+  acc = ulong 0
+  sh = ulong 0
+  wpos = ulong 0
+  dbytes = ulong 0
+  idx = ulong 0
+  for q ulong quads bound 131072
+    v0 = ulong get datain idx
+    v1 = ulong get datain add idx 1
+    v2 = ulong get datain add idx 2
+    v3 = ulong get datain add idx 3
+    idx = add idx 4
+
+    note Fast path 1: all four 1-byte values (key == 0)
+    if lt or or v0 v1 or v2 v3 256
+      put keys q uchar 0
+      dbytes = add dbytes 4
+      p32 = or or v0 shl v1 8 or shl v2 16 shl v3 24
+      acc = or acc shl p32 sh
+      nsh = add sh 32
+      if ge nsh 64
+        put data64 wpos acc
+        wpos = add wpos 1
+        if eq sh 0
+          acc = ulong 0
+        else
+          acc = shr p32 sub 64 sh
+        end
+        sh = sub nsh 64
+      else
+        sh = nsh
+      end
+      continue
+    end
+
+    note Fast path 2: all four 4-byte values (key == 255)
+    if ge and and v0 v1 and v2 v3 16777216
+      put keys q uchar 255
+      dbytes = add dbytes 16
+      p01 = or v0 shl v1 32
+      p23 = or v2 shl v3 32
+      if eq sh 0
+        put data64 wpos p01
+        put data64 add wpos 1 p23
+        wpos = add wpos 2
+      else
+        rsh = sub 64 sh
+        put data64 wpos or acc shl p01 sh
+        put data64 add wpos 1 or shr p01 rsh shl p23 sh
+        acc = shr p23 rsh
+        wpos = add wpos 2
+      end
+      continue
+    end
+
+    c0 = sub 7 shr clz or v0 1 3
+    c1 = sub 7 shr clz or v1 1 3
+    c2 = sub 7 shr clz or v2 1 3
+    c3 = sub 7 shr clz or v3 1 3
+    key = or or c0 shl c1 2 or shl c2 4 shl c3 6
+    put keys q uchar key
+
+    b0 = shl add c0 1 3
+    b1 = shl add c1 1 3
+    b2 = shl add c2 1 3
+    b3 = shl add c3 1 3
+    dbytes = add dbytes add add add c0 c1 add c2 c3 4
+
+    p01 = or v0 shl v1 b0
+    s01 = add b0 b1
+    acc = or acc shl p01 sh
+    nsh = add sh s01
+    if ge nsh 64
+      put data64 wpos acc
+      wpos = add wpos 1
+      if eq sh 0
+        acc = ulong 0
+      else
+        acc = shr p01 sub 64 sh
+      end
+      sh = sub nsh 64
+    else
+      sh = nsh
+    end
+
+    p23 = or v2 shl v3 b2
+    s23 = add b2 b3
+    acc = or acc shl p23 sh
+    nsh2 = add sh s23
+    if ge nsh2 64
+      put data64 wpos acc
+      wpos = add wpos 1
+      if eq sh 0
+        acc = ulong 0
+      else
+        acc = shr p23 sub 64 sh
+      end
+      sh = sub nsh2 64
+    else
+      sh = nsh2
+    end
+  end
+
+  rem_n = and count 3
+  if gt rem_n 0
+    tkey = ulong 0
+    ksh = ulong 0
+    for r ulong rem_n bound 4
+      v = ulong get datain add idx r
+      c = svb_code v
+      tkey = or tkey shl c ksh
+      ksh = add ksh 2
+      nb = shl add c 1 3
+      dbytes = add dbytes add c 1
+      acc = or acc shl v sh
+      nsh = add sh nb
+      if ge nsh 64
+        put data64 wpos acc
+        wpos = add wpos 1
+        if eq sh 0
+          acc = ulong 0
+        else
+          acc = shr v sub 64 sh
+        end
+        sh = sub nsh 64
+      else
+        sh = nsh
+      end
+    end
+    put keys quads uchar tkey
+  end
+
+  if gt sh 0
+    put data64 wpos acc
+    wpos = add wpos 1
+  end
+  put data64 wpos 0
+  put data64 add wpos 1 0
+  ret add key_len dbytes
+end
+
+note ---- StreamVByte Delta Encode (prev = init_prev) ----
+fn svb_delta_encode count ulong init_prev ulong to ulong
+  if eq count 0
+    ret 0
+  end
+  key_len = shr add count 3 2
+  quads = shr count 2
+  acc = ulong 0
+  sh = ulong 0
+  wpos = ulong 0
+  dbytes = ulong 0
+  prev = and init_prev U32_MASK
+  idx = ulong 0
+  for q ulong quads bound 131072
+    r0 = ulong get datain idx
+    r1 = ulong get datain add idx 1
+    r2 = ulong get datain add idx 2
+    r3 = ulong get datain add idx 3
+    idx = add idx 4
+
+    v0 = and sub r0 prev U32_MASK
+    v1 = and sub r1 r0 U32_MASK
+    v2 = and sub r2 r1 U32_MASK
+    v3 = and sub r3 r2 U32_MASK
+    prev = r3
+
+    if lt or or v0 v1 or v2 v3 256
+      put keys q uchar 0
+      dbytes = add dbytes 4
+      p32 = or or v0 shl v1 8 or shl v2 16 shl v3 24
+      acc = or acc shl p32 sh
+      nsh = add sh 32
+      if ge nsh 64
+        put data64 wpos acc
+        wpos = add wpos 1
+        if eq sh 0
+          acc = ulong 0
+        else
+          acc = shr p32 sub 64 sh
+        end
+        sh = sub nsh 64
+      else
+        sh = nsh
+      end
+      continue
+    end
+
+    c0 = sub 7 shr clz or v0 1 3
+    c1 = sub 7 shr clz or v1 1 3
+    c2 = sub 7 shr clz or v2 1 3
+    c3 = sub 7 shr clz or v3 1 3
+    key = or or c0 shl c1 2 or shl c2 4 shl c3 6
+    put keys q uchar key
+
+    b0 = shl add c0 1 3
+    b1 = shl add c1 1 3
+    b2 = shl add c2 1 3
+    b3 = shl add c3 1 3
+    dbytes = add dbytes add add add c0 c1 add c2 c3 4
+
+    p01 = or v0 shl v1 b0
+    s01 = add b0 b1
+    acc = or acc shl p01 sh
+    nsh = add sh s01
+    if ge nsh 64
+      put data64 wpos acc
+      wpos = add wpos 1
+      if eq sh 0
+        acc = ulong 0
+      else
+        acc = shr p01 sub 64 sh
+      end
+      sh = sub nsh 64
+    else
+      sh = nsh
+    end
+
+    p23 = or v2 shl v3 b2
+    s23 = add b2 b3
+    acc = or acc shl p23 sh
+    nsh2 = add sh s23
+    if ge nsh2 64
+      put data64 wpos acc
+      wpos = add wpos 1
+      if eq sh 0
+        acc = ulong 0
+      else
+        acc = shr p23 sub 64 sh
+      end
+      sh = sub nsh2 64
+    else
+      sh = nsh2
+    end
+  end
+
+  rem_n = and count 3
+  if gt rem_n 0
+    tkey = ulong 0
+    ksh = ulong 0
+    for r ulong rem_n bound 4
+      rv = ulong get datain add idx r
+      v = and sub rv prev U32_MASK
+      prev = rv
+      c = svb_code v
+      tkey = or tkey shl c ksh
+      ksh = add ksh 2
+      nb = shl add c 1 3
+      dbytes = add dbytes add c 1
+      acc = or acc shl v sh
+      nsh = add sh nb
+      if ge nsh 64
+        put data64 wpos acc
+        wpos = add wpos 1
+        if eq sh 0
+          acc = ulong 0
+        else
+          acc = shr v sub 64 sh
+        end
+        sh = sub nsh 64
+      else
+        sh = nsh
+      end
+    end
+    put keys quads uchar tkey
+  end
+
+  if gt sh 0
+    put data64 wpos acc
+    wpos = add wpos 1
+  end
+  put data64 wpos 0
+  put data64 add wpos 1 0
+  ret add key_len dbytes
+end
+
+note ---- StreamVByte Decode (64-bit aligned window + 256-entry LUT + fast paths) ----
+fn load_window bpos ulong to ulong inline
+  wi = shr bpos 3
+  boff = and bpos 7
+  w0 = get data64 wi
+  if eq boff 0
+    ret w0
+  end
+  w1 = get data64 add wi 1
+  rsh = shl boff 3
+  ret or shr w0 rsh shl w1 sub 64 rsh
+end
+
+fn svb_decode count ulong to ulong
+  if eq count 0
+    ret 0
+  end
+  key_len = shr add count 3 2
+  quads = shr count 2
+  bpos = ulong 0
+  oidx = ulong 0
+  for q ulong quads bound 131072
+    k = ulong get keys q
+    wi = shr bpos 3
+    boff = and bpos 7
+    lo = get data64 wi
+    if ne boff 0
+      rsh = shl boff 3
+      lo = or shr lo rsh shl get data64 add wi 1 sub 64 rsh
+    end
+    if eq k 0
+      put recov oidx uint and lo 255
+      put recov add oidx 1 uint and shr lo 8 255
+      put recov add oidx 2 uint and shr lo 16 255
+      put recov add oidx 3 uint and shr lo 24 255
+      bpos = add bpos 4
+      oidx = add oidx 4
+      continue
+    end
+    if eq k 255
+      hi = get data64 add wi 1
+      if ne boff 0
+        rsh = shl boff 3
+        hi = or shr hi rsh shl get data64 add wi 2 sub 64 rsh
+      end
+      put recov oidx uint and lo U32_MASK
+      put recov add oidx 1 uint shr lo 32
+      put recov add oidx 2 uint and hi U32_MASK
+      put recov add oidx 3 uint shr hi 32
+      bpos = add bpos 16
+      oidx = add oidx 4
+      continue
+    end
+    tot = ulong get lut_tot k
+    s1 = ulong get lut_s1 k
+    s2 = ulong get lut_s2 k
+    s3 = ulong get lut_s3 k
+    if le tot 8
+      put recov oidx uint and lo get lut_m0 k
+      put recov add oidx 1 uint and shr lo s1 get lut_m1 k
+      put recov add oidx 2 uint and shr lo s2 get lut_m2 k
+      put recov add oidx 3 uint and shr lo s3 get lut_m3 k
+    else
+      hi = get data64 add wi 1
+      if ne boff 0
+        rsh = shl boff 3
+        hi = or shr hi rsh shl get data64 add wi 2 sub 64 rsh
+      end
+      put recov oidx uint and lo get lut_m0 k
+      put recov add oidx 1 uint and shr lo s1 get lut_m1 k
+      if lt s2 64
+        v2 = and or shr lo s2 shl hi sub 64 s2 get lut_m2 k
+        put recov add oidx 2 uint v2
+      else
+        put recov add oidx 2 uint and hi get lut_m2 k
+      end
+      if lt s3 64
+        v3 = and or shr lo s3 shl hi sub 64 s3 get lut_m3 k
+        put recov add oidx 3 uint v3
+      else
+        put recov add oidx 3 uint and shr hi sub s3 64 get lut_m3 k
+      end
+    end
+    bpos = add bpos tot
+    oidx = add oidx 4
+  end
+
+  rem_n = and count 3
+  if gt rem_n 0
+    k = ulong get keys quads
+    for r ulong rem_n bound 4
+      c = and shr k shl r 1 3
+      lo = load_window bpos
+      put recov add oidx r uint and lo code_mask c
+      bpos = add bpos add c 1
+    end
+  end
+  ret add key_len bpos
+end
+
+note ---- StreamVByte Delta Decode ----
+fn svb_delta_decode count ulong init_prev ulong to ulong
+  if eq count 0
+    ret 0
+  end
+  key_len = shr add count 3 2
+  quads = shr count 2
+  bpos = ulong 0
+  oidx = ulong 0
+  prev = and init_prev U32_MASK
+  for q ulong quads bound 131072
+    k = ulong get keys q
+    lo = load_window bpos
+    if eq k 0
+      p0 = and add prev and lo 255 U32_MASK
+      p1 = and add p0 and shr lo 8 255 U32_MASK
+      p2 = and add p1 and shr lo 16 255 U32_MASK
+      p3 = and add p2 and shr lo 24 255 U32_MASK
+      put recov oidx uint p0
+      put recov add oidx 1 uint p1
+      put recov add oidx 2 uint p2
+      put recov add oidx 3 uint p3
+      prev = p3
+      bpos = add bpos 4
+      oidx = add oidx 4
+      continue
+    end
+    if eq k 255
+      hi = load_window add bpos 8
+      p0 = and add prev and lo U32_MASK U32_MASK
+      p1 = and add p0 shr lo 32 U32_MASK
+      p2 = and add p1 and hi U32_MASK U32_MASK
+      p3 = and add p2 shr hi 32 U32_MASK
+      put recov oidx uint p0
+      put recov add oidx 1 uint p1
+      put recov add oidx 2 uint p2
+      put recov add oidx 3 uint p3
+      prev = p3
+      bpos = add bpos 16
+      oidx = add oidx 4
+      continue
+    end
+    tot = ulong get lut_tot k
+    s1 = ulong get lut_s1 k
+    s2 = ulong get lut_s2 k
+    s3 = ulong get lut_s3 k
+    d0 = and lo get lut_m0 k
+    d1 = and shr lo s1 get lut_m1 k
+    d2 = ulong 0
+    d3 = ulong 0
+    if le tot 8
+      d2 = and shr lo s2 get lut_m2 k
+      d3 = and shr lo s3 get lut_m3 k
+    else
+      hi = load_window add bpos 8
+      if lt s2 64
+        d2 = and or shr lo s2 shl hi sub 64 s2 get lut_m2 k
+      else
+        d2 = and hi get lut_m2 k
+      end
+      if lt s3 64
+        d3 = and or shr lo s3 shl hi sub 64 s3 get lut_m3 k
+      else
+        d3 = and shr hi sub s3 64 get lut_m3 k
+      end
+    end
+    p0 = and add prev d0 U32_MASK
+    p1 = and add p0 d1 U32_MASK
+    p2 = and add p1 d2 U32_MASK
+    p3 = and add p2 d3 U32_MASK
+    put recov oidx uint p0
+    put recov add oidx 1 uint p1
+    put recov add oidx 2 uint p2
+    put recov add oidx 3 uint p3
+    prev = p3
+    bpos = add bpos tot
+    oidx = add oidx 4
+  end
+
+  rem_n = and count 3
+  if gt rem_n 0
+    k = ulong get keys quads
+    for r ulong rem_n bound 4
+      c = and shr k shl r 1 3
+      lo = load_window bpos
+      d = and lo code_mask c
+      prev = and add prev d U32_MASK
+      put recov add oidx r uint prev
+      bpos = add bpos add c 1
+    end
+  end
+  ret add key_len bpos
+end
+
+note ---- StreamVByte compressedbytes (4-way unrolled CLZ) ----
+fn svb_compressedbytes count ulong to ulong
+  if eq count 0
+    ret 0
+  end
+  key_len = shr add count 3 2
+  quads = shr count 2
+  saved = ulong 0
+  idx = ulong 0
+  for q ulong quads bound 131072
+    v0 = ulong get datain idx
+    v1 = ulong get datain add idx 1
+    v2 = ulong get datain add idx 2
+    v3 = ulong get datain add idx 3
+    idx = add idx 4
+    s0 = sub shr clz or v0 1 3 4
+    s1 = sub shr clz or v1 1 3 4
+    s2 = sub shr clz or v2 1 3 4
+    s3 = sub shr clz or v3 1 3 4
+    saved = add saved add add s0 s1 add s2 s3
+  end
+  db = sub mul mul quads 4 4 saved
+  rem_n = and count 3
+  for r ulong rem_n bound 4
+    v = ulong get datain add idx r
+    db = add db add svb_code v 1
+  end
+  ret add key_len db
+end
+
+note ---- StreamVByte validate_stream ----
+fn svb_validate in_count ulong out_count ulong to bool
+  if or eq in_count 0 eq out_count 0
+    ret eq in_count out_count
+  end
+  key_len = shr add out_count 3 2
+  if gt key_len in_count
+    ret false
+  end
+  quads = shr out_count 2
+  enc_sz = ulong 0
+  for q ulong quads bound 131072
+    enc_sz = add enc_sz ulong get lut_tot ulong get keys q
+  end
+  rem_n = and out_count 3
+  if gt rem_n 0
+    k = ulong get keys quads
+    for r ulong rem_n bound 4
+      enc_sz = add enc_sz add and shr k shl r 1 3 1
+    end
+  end
+  ret eq enc_sz sub in_count key_len
+end
+
+note ---- Exact byte-stream FNV-1a 64-bit checksum of (keys || data_bytes) ----
+fn stream_checksum count ulong compsize ulong to ulong
+  key_len = shr add count 3 2
+  dbytes = sub compsize key_len
+  h = ulong 0xcbf29ce484222325
+  prime = ulong 0x100000001b3
+  for i ulong key_len bound 131072
+    h = mul xor h ulong get keys i prime
+  end
+  for i ulong dbytes bound 2000008
+    w = get data64 shr i 3
+    b = and shr w shl and i 7 3 255
+    h = mul xor h b prime
+  end
+  ret h
+end
+
+note ---- Deterministic dataset generators (SplitMix64, matching perf.c distributions) ----
+global rng_st ulong 1
+
+fn rng_next to ulong inline
+  st = add get rng_st 0 ulong 0x9e3779b97f4a7c15
+  put rng_st 0 st
+  z = mul xor st shr st 30 ulong 0xbf58476d1ce4e5b9
+  z = mul xor z shr z 27 ulong 0x94d049bb133111eb
+  ret xor z shr z 31
+end
+
+fn fill_log_uniform n ulong to void
+  put rng_st 0 ulong 12345
+  for i ulong n bound 500008
+    r0 = and rng_next U32_MASK
+    sh = and rng_next 31
+    put datain i uint shr r0 sh
+  end
+end
+
+fn fill_full_range n ulong to void
+  put rng_st 0 ulong 12345
+  for i ulong n bound 500008
+    put datain i uint and rng_next U32_MASK
+  end
+end
+
+fn fill_four_byte n ulong to void
+  put rng_st 0 ulong 12345
+  for i ulong n bound 500008
+    put datain i uint or and rng_next U32_MASK ulong 0x01000000
+  end
+end
+
+fn fill_small n ulong to void
+  put rng_st 0 ulong 12345
+  for i ulong n bound 500008
+    put datain i uint and rng_next 255
+  end
+end
+
+fn make_prefix_sum n ulong to void
+  acc = ulong 0
+  for i ulong n bound 500008
+    acc = and add acc ulong get datain i U32_MASK
+    put datain i uint acc
+  end
+end
+
+fn verify_roundtrip n ulong to bool
+  for i ulong n bound 500008
+    if ne get datain i get recov i
+      ret false
+    end
+  end
+  ret true
+end
+
+note ---- Comprehensive self-test ----
+text msg_st_fail "SELFTEST FAIL streamvbyte\n"
+text msg_st_pass "SELFTEST PASS streamvbyte checks="
+text msg_nl "\n"
+
+fn val_for_code c ulong salt ulong to uint inline
+  if eq c 0
+    ret uint and salt 255
+  end
+  if eq c 1
+    ret uint or ulong 256 and salt 65535
+  end
+  if eq c 2
+    ret uint or ulong 65536 and salt 16777215
+  end
+  ret uint or ulong 16777216 and salt U32_MASK
+end
+
+fn run_selftest to int
+  checks = ulong 0
+  note Test 1: all 256 possible 4-int control-byte combinations
+  for k ulong 256
+    put datain 0 val_for_code and k 3 add mul k 13 1
+    put datain 1 val_for_code and shr k 2 3 add mul k 29 7
+    put datain 2 val_for_code and shr k 4 3 add mul k 53 19
+    put datain 3 val_for_code and shr k 6 3 add mul k 97 41
+    csz = svb_encode 4
+    exp_sz = add 1 ulong get lut_tot k
+    if ne csz exp_sz
+      puts_out msg_st_fail
+      flush_out
+      ret 1
+    end
+    if ne ulong get keys 0 k
+      puts_out msg_st_fail
+      flush_out
+      ret 2
+    end
+    if ne svb_compressedbytes 4 csz
+      puts_out msg_st_fail
+      flush_out
+      ret 3
+    end
+    if not svb_validate csz 4
+      puts_out msg_st_fail
+      flush_out
+      ret 4
+    end
+    if svb_validate sub csz 1 4
+      puts_out msg_st_fail
+      flush_out
+      ret 5
+    end
+    dsz = svb_decode 4
+    if or ne dsz csz not verify_roundtrip 4
+      puts_out msg_st_fail
+      flush_out
+      ret 6
+    end
+    checks = add checks 1
+  end
+
+  note Test 2: boundary values & non-multiple-of-4 lengths (0,1,2,3,5,7,13,1001)
+  lens = new ulong 8 0
+  put lens 0 0
+  put lens 1 1
+  put lens 2 2
+  put lens 3 3
+  put lens 4 5
+  put lens 5 7
+  put lens 6 13
+  put lens 7 1001
+  for ti ulong 8
+    n = get lens ti
+    for i ulong n bound 1008
+      m = and i 7
+      if eq m 0
+        put datain i uint 0
+      else
+        if eq m 1
+          put datain i uint 255
+        else
+          if eq m 2
+            put datain i uint 256
+          else
+            if eq m 3
+              put datain i uint 65535
+            else
+              if eq m 4
+                put datain i uint 65536
+              else
+                if eq m 5
+                  put datain i uint 16777215
+                else
+                  if eq m 6
+                    put datain i uint 16777216
+                  else
+                    put datain i uint 4294967295
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    csz = svb_encode n
+    if ne svb_compressedbytes n csz
+      puts_out msg_st_fail
+      flush_out
+      ret 7
+    end
+    if not svb_validate csz n
+      puts_out msg_st_fail
+      flush_out
+      ret 8
+    end
+    dsz = svb_decode n
+    if or ne dsz csz not verify_roundtrip n
+      puts_out msg_st_fail
+      flush_out
+      ret 9
+    end
+    note Delta encode/decode roundtrip including 32-bit wraparound
+    dcsz = svb_delta_encode n 77
+    ddsz = svb_delta_decode n 77
+    if or ne ddsz dcsz not verify_roundtrip n
+      puts_out msg_st_fail
+      flush_out
+      ret 10
+    end
+    checks = add checks 1
+  end
+
+  note Test 3: exact reference wire bytes for [0, 256, 65536, 16777216]
+  note key = 0 | (1<<2) | (2<<4) | (3<<6) = 0xe4 = 228, total = 1 + 1+2+3+4 = 11 bytes
+  put datain 0 uint 0
+  put datain 1 uint 256
+  put datain 2 uint 65536
+  put datain 3 uint 16777216
+  rcsz = svb_encode 4
+  if or ne rcsz 11 ne ulong get keys 0 228
+    puts_out msg_st_fail
+    flush_out
+    ret 11
+  end
+  note Exact bytes: 00 | 00 01 | 00 00 01 | 00 00 00 01 -> w0 = 0x0001000001000000?
+  note byte0=00, byte1=00, byte2=01, byte3=00, byte4=00, byte5=01, byte6=00, byte7=00 -> w0 = 0x0000010000010000
+  note byte8=00, byte9=01 -> w1 = 0x0100
+  if or ne get data64 0 ulong 0x0000010000010000 ne and get data64 1 65535 ulong 0x0100
+    puts_out msg_st_fail
+    flush_out
+    ret 12
+  end
+  checks = add checks 1
+
+  note Test 4: full 500K log-uniform + delta roundtrip
+  fill_log_uniform N_ELEMS
+  csz5 = svb_encode N_ELEMS
+  dsz5 = svb_decode N_ELEMS
+  if or ne csz5 dsz5 not verify_roundtrip N_ELEMS
+    puts_out msg_st_fail
+    flush_out
+    ret 13
+  end
+  make_prefix_sum N_ELEMS
+  dcsz5 = svb_delta_encode N_ELEMS 0
+  ddsz5 = svb_delta_decode N_ELEMS 0
+  if or ne dcsz5 ddsz5 not verify_roundtrip N_ELEMS
+    puts_out msg_st_fail
+    flush_out
+    ret 14
+  end
+  checks = add checks 2
+
+  puts_out msg_st_pass
+  put_u64 checks
+  puts_out msg_nl
+  flush_out
+  ret 0
+end
+
+text lbl_hdr "BENCH streamvbyte (N=500000 uint32 = 2000000 B)\n"
+text lbl_log "log_uniform   "
+text lbl_full "full_range    "
+text lbl_four "four_byte     "
+text lbl_small "small_1byte   "
+text lbl_dlog "delta_log     "
+text lbl_dsmall "delta_small   "
+text lbl_enc "enc_ns="
+text lbl_dec " dec_ns="
+text lbl_cb " cbytes_ns="
+text lbl_sz " compsize="
+text lbl_chk " fnv64="
+text lbl_bad "ROUNDTRIP FAIL\n"
+
+fn run_one_bench lbl view uchar * is_delta bool to int
+  best_enc = U64_MAX
+  best_dec = U64_MAX
+  best_cb = U64_MAX
+  csz = ulong 0
+
+  for r ulong REPS
+    t0 = monons
+    if is_delta
+      csz = svb_delta_encode N_ELEMS 0
+    else
+      csz = svb_encode N_ELEMS
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_enc
+      best_enc = dt
+    end
+  end
+
+  dsz = ulong 0
+  for r ulong REPS
+    t0 = monons
+    if is_delta
+      dsz = svb_delta_decode N_ELEMS 0
+    else
+      dsz = svb_decode N_ELEMS
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_dec
+      best_dec = dt
+    end
+  end
+
+  if or ne dsz csz not verify_roundtrip N_ELEMS
+    puts_out lbl_bad
+    flush_out
+    ret 1
+  end
+
+  cb = ulong 0
+  for r ulong REPS
+    t0 = monons
+    cb = svb_compressedbytes N_ELEMS
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_cb
+      best_cb = dt
+    end
+  end
+
+  if and not is_delta ne cb csz
+    puts_out lbl_bad
+    flush_out
+    ret 2
+  end
+
+  chk = stream_checksum N_ELEMS csz
+  puts_out lbl
+  puts_out lbl_enc
+  put_u64 best_enc
+  puts_out lbl_dec
+  put_u64 best_dec
+  puts_out lbl_cb
+  put_u64 best_cb
+  puts_out lbl_sz
+  put_u64 csz
+  puts_out lbl_chk
+  put_u64 chk
+  puts_out msg_nl
+  ret 0
+end
+
+fn main to int
+  init_luts
+  if has_selftest
+    ret run_selftest
+  end
+  puts_out lbl_hdr
+
+  fill_log_uniform N_ELEMS
+  rc = run_one_bench lbl_log false
+  if ne rc 0
+    ret rc
+  end
+
+  fill_full_range N_ELEMS
+  rc = run_one_bench lbl_full false
+  if ne rc 0
+    ret rc
+  end
+
+  fill_four_byte N_ELEMS
+  rc = run_one_bench lbl_four false
+  if ne rc 0
+    ret rc
+  end
+
+  fill_small N_ELEMS
+  rc = run_one_bench lbl_small false
+  if ne rc 0
+    ret rc
+  end
+
+  fill_log_uniform N_ELEMS
+  make_prefix_sum N_ELEMS
+  rc = run_one_bench lbl_dlog true
+  if ne rc 0
+    ret rc
+  end
+
+  fill_small N_ELEMS
+  make_prefix_sum N_ELEMS
+  rc = run_one_bench lbl_dsmall true
+  if ne rc 0
+    ret rc
+  end
+
+  flush_out
+  ret 0
+end

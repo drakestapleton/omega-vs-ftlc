@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 618" width="1140" height="618" role="img">
+<style>
+.sans { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+</style>
+<rect x="0" y="0" width="1140" height="618" fill="#0a0a0f"/>
+<rect x="16" y="16" width="1108" height="586" rx="12" fill="#14141f" stroke="#262638" stroke-width="1"/>
+<text x="44" y="50" class="mono" font-size="11" font-weight="600" letter-spacing="2" fill="#63b3ed">COMPILER SELF-BUILD HEAD-TO-HEAD</text>
+<text x="44" y="80" class="sans" font-size="22" font-weight="700" fill="#ffffff">Self-Build Throughput &amp; Peak Memory Footprint</text>
+<text x="44" y="103" class="sans" font-size="13" fill="#9ca3af">Omega 2.1.0 (omc.om, 47.5k LOC) vs FTLC v0.4.28 (unity.cpp, 225k-244k LOC) vs g++/clang++/GCC 16.2 ref</text>
+<rect x="44" y="122" width="12" height="12" rx="3" fill="#3987e5"/>
+<text x="62" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">Omega 2.1.0</text>
+<rect x="165" y="122" width="12" height="12" rx="3" fill="#d95926"/>
+<text x="183" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">FTLC v0.4.28</text>
+<rect x="293" y="122" width="12" height="12" rx="3" fill="#199e70"/>
+<text x="311" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">GCC / Clang</text>
+<text x="225" y="160" class="sans" font-size="13" font-weight="600" fill="#cbd5e1">Throughput (LOC/sec, higher is better)</text>
+<text x="685" y="160" class="sans" font-size="13" font-weight="600" fill="#cbd5e1">Peak RSS (MB, lower is better)</text>
+<line x1="225" y1="174" x2="225" y2="540" stroke="#363652" stroke-width="1"/>
+<text x="225" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0</text>
+<line x1="283" y1="174" x2="283" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="283" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">400k</text>
+<line x1="341" y1="174" x2="341" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="341" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">800k</text>
+<line x1="399" y1="174" x2="399" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="399" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">1200k</text>
+<line x1="457" y1="174" x2="457" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="457" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">1600k</text>
+<line x1="515" y1="174" x2="515" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="515" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">2000k</text>
+<line x1="685" y1="174" x2="685" y2="540" stroke="#363652" stroke-width="1"/>
+<text x="685" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0</text>
+<line x1="739" y1="174" x2="739" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="739" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">1600</text>
+<line x1="793" y1="174" x2="793" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="793" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">3200</text>
+<line x1="847" y1="174" x2="847" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="847" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">4800</text>
+<line x1="901" y1="174" x2="901" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="901" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">6400</text>
+<line x1="955" y1="174" x2="955" y2="540" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="955" y="558" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">8000</text>
+<text x="211" y="202" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64: Omega R6 (1c)</text>
+<rect x="225" y="186" width="201" height="24" rx="4" fill="#3987e5"/>
+<text x="434" y="202" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1,391,193 LOC/s (34 ms)</text>
+<rect x="685" y="186" width="4" height="24" rx="4" fill="#3987e5"/>
+<text x="697" y="202" class="mono" font-size="11" font-weight="500" fill="#d1d5db">8.3 MB</text>
+<line x1="44" y1="220" x2="1096" y2="220" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="246" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64: Omega R5 (1c)</text>
+<rect x="225" y="230" width="152" height="24" rx="4" fill="#3987e5"/>
+<text x="385" y="246" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1,053,683 LOC/s (45 ms)</text>
+<rect x="685" y="230" width="4" height="24" rx="4" fill="#3987e5"/>
+<text x="697" y="246" class="mono" font-size="11" font-weight="500" fill="#d1d5db">6.0 MB</text>
+<line x1="44" y1="264" x2="1096" y2="264" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="290" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64: FTLC (1c)</text>
+<rect x="225" y="274" width="4" height="24" rx="4" fill="#d95926"/>
+<text x="237" y="290" class="mono" font-size="11" font-weight="500" fill="#d1d5db">25,410 LOC/s (8.87 s)</text>
+<rect x="685" y="274" width="44" height="24" rx="4" fill="#d95926"/>
+<text x="737" y="290" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1,305 MB</text>
+<line x1="44" y1="308" x2="1096" y2="308" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="334" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64: FTLC (20c)</text>
+<rect x="225" y="318" width="11" height="24" rx="4" fill="#d95926"/>
+<text x="244" y="334" class="mono" font-size="11" font-weight="500" fill="#d1d5db">79,979 LOC/s (2.82 s)</text>
+<rect x="685" y="318" width="56" height="24" rx="4" fill="#d95926"/>
+<text x="749" y="334" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1,661 MB</text>
+<line x1="44" y1="352" x2="1096" y2="352" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="378" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Cloud x86: Omega Core (1c)</text>
+<rect x="225" y="362" width="78" height="24" rx="4" fill="#3987e5"/>
+<text x="311" y="378" class="mono" font-size="11" font-weight="500" fill="#d1d5db">541,847 LOC/s (88 ms)</text>
+<rect x="685" y="362" width="4" height="24" rx="4" fill="#3987e5"/>
+<text x="697" y="378" class="mono" font-size="11" font-weight="500" fill="#d1d5db">7.1 MB</text>
+<line x1="44" y1="396" x2="1096" y2="396" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="422" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Cloud x86: FTLC (1c)</text>
+<rect x="225" y="406" width="4" height="24" rx="4" fill="#d95926"/>
+<text x="237" y="422" class="mono" font-size="11" font-weight="500" fill="#d1d5db">12,514 LOC/s (19.47 s)</text>
+<rect x="685" y="406" width="47" height="24" rx="4" fill="#d95926"/>
+<text x="740" y="422" class="mono" font-size="11" font-weight="500" fill="#d1d5db">1,404 MB</text>
+<line x1="44" y1="440" x2="1096" y2="440" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="466" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Cloud x86: g++ 13.3 (1c)</text>
+<rect x="225" y="450" width="44" height="24" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="277" y="466" class="mono" font-size="11" font-weight="500" fill="#d1d5db">FAIL (needs GCC 14+)</text>
+<rect x="685" y="450" width="106" height="24" rx="4" fill="#199e70"/>
+<text x="799" y="466" class="mono" font-size="11" font-weight="500" fill="#d1d5db">3,159 MB (pre-fail)</text>
+<line x1="44" y1="484" x2="1096" y2="484" stroke="#1f1f30" stroke-width="1"/>
+<text x="211" y="510" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Ref (Lemire): GCC 16.2 (1c)</text>
+<rect x="225" y="494" width="4" height="24" rx="4" fill="#199e70"/>
+<text x="237" y="510" class="mono" font-size="11" font-weight="500" fill="#d1d5db">467 LOC/s (483 s)</text>
+<rect x="685" y="494" width="239" height="24" rx="4" fill="#199e70"/>
+<text x="932" y="510" class="mono" font-size="11" font-weight="500" fill="#d1d5db">7,096 MB (6.93 GB)</text>
+<text x="44" y="588" class="mono" font-size="11" fill="#71718a">Sources: results/spark-a64/self_build.tsv, results/cloud-x86_64/self_build.tsv, Lemire Dec 26 2026 GCC 16.2 ref | Verified 2026-12-27</text>
+</svg>

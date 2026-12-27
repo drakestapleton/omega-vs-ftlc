@@ -1,0 +1,16 @@
+#type	hbar
+#eyebrow	CORRECTNESS, PARITY & MUTATION AUDIT
+#title	Test Suite Pass Rate: Omega 2.1.0 vs FTLC v0.4.28 vs GCC 13.3
+#subtitle	Percentage of tests passing across Spark AArch64, Cloud x86-64, Self-Build Fixpoints, and Rule 24 Mutation Kill Rate
+#unit	Pass rate (%)
+#max	100
+#ref	100	100% Pass
+#footnote	Sources: results/spark-a64/tests_pass.tsv, results/cloud-x86_64/tests_pass.tsv, results/MUTATION_REPORT.md | Verified 2026-12-27
+#series	Omega 2.1.0	#3987e5	FTLC v0.4.28	#d95926	GCC 13.3	#199e70
+Spark A64 Core 8 (unpatched)	100	100% (8/8, 1.89M checks)	8.56	8.6% (28/327; 4 NEON fail)	100	100% (327/327)
+Spark A64 Core 8 (scalar flag)	100	100% (8/8 kernels)	37.61	37.6% (123/327; +simdutf)	100	100% (327/327)
+Spark A64 Track A C99	100	100% (7/7 parity)	100	100% (7/7 parity)	100	100% (7/7 parity)
+Cloud x86-64 Core 8 Tests	100	100% (8/8, exact parity)	69.64	69.6% (39/56; CRoaring 0/12)	88.46	88.5% (46/52; C++17/link)
+Cloud x86-64 Track A C99	100	100% (5/5 parity)	100	100% (5/5 parity)	100	100% (5/5 parity)
+Self-Build Fixpoint (2 hosts)	100	100% (2/2 bit-exact)	100	100% (2/2 bit-exact)	0	0% (0/2; needs GCC 14+)
+Rule 24 Mutation Kill Rate	100	100% (18/18 non-equiv)	NA	N/A (external binary)	NA	N/A (external binary)

@@ -1,0 +1,2046 @@
+om2 release
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 Roaring Bitmap engine (Array + Bitset + Run containers)
+note Loads real CRoaring datasets (census1881, weather_sept_85), matches CRoaring C
+note exact cardinality checksums on or_successive, and_successive, and_cardinality, contains.
+note Targets both a64linux and x86linux with zero hardcoded target directive.
+
+const TYPE_ARRAY uchar 0
+const TYPE_BITSET uchar 1
+const TYPE_RUN uchar 2
+const ARRAY_MAX_CARD ulong 4096
+const REPS ulong 5
+const QUERIES_PER_BM ulong 2000
+const U64_MAX ulong 18446744073709551615
+const M55 ulong 0x5555555555555555
+const M33 ulong 0x3333333333333333
+const M0F ulong 0x0f0f0f0f0f0f0f0f
+const M01 ulong 0x0101010101010101
+
+note Storage pools for loaded bitmaps + materialized result bitmaps
+global arr_pool ushort 4194304
+global bs_pool ulong 4194304
+global run_pool ushort 2097152
+global pool_pos ulong 3
+
+note Container descriptors (up to 65536 containers across loaded bitmaps + result)
+global c_key ushort 65536
+global c_type uchar 65536
+global c_card uint 65536
+global c_aux uint 65536
+global c_ptr uint 65536
+global c_cnt ulong 1
+
+note Bitmap index (up to 512 bitmaps)
+global bm_off uint 512
+global bm_cnt uint 512
+global bm_lo uint 512
+global bm_hi uint 512
+global bm_arr_off uint 512
+global bm_arr_len uint 512
+global raw_vals uint 15000000
+global raw_cnt ulong 1
+
+note Scratch buffers for building/converting/merging containers
+global tmp_bs ulong 1024
+global tmp_arr ushort 65536
+global tmp_run ushort 65536
+
+note Directory / filename table (up to 512 files, 128 B each) and file I/O buffer (8 MiB)
+global dirent_buf uchar 65536
+global fname_buf uchar 65536
+global fname_len uint 512
+global fname_ord uint 512
+global path_buf uchar 4096
+global fbuf uchar 8388608
+global qbuf uint 512000
+
+global outbuf uchar 4096
+global outpos ulong 1
+global argbuf uchar 4096
+global root_dir uchar 4096
+global root_len ulong 1
+
+fn flush_out to void
+  n = get outpos 0
+  if gt n 0
+    k = write 1 outbuf 0 n
+    put outpos 0 0
+  end
+end
+
+fn putc_out c uchar to void
+  p = get outpos 0
+  if ge p 4096
+    flush_out
+    p = ulong 0
+  end
+  put outbuf p c
+  put outpos 0 add p 1
+end
+
+fn puts_out s view uchar * to void
+  n = len s
+  for i ulong n bound 4096
+    putc_out get s i
+  end
+end
+
+fn put_u64 v ulong to void
+  tmp = new uchar 24 0
+  if eq v 0
+    putc_out uchar 48
+    ret
+  end
+  k = ulong 0
+  x = v
+  while gt x 0 bound 24
+    q = div x 10
+    r = sub x mul q 10
+    put tmp k uchar add r 48
+    k = add k 1
+    x = q
+  end
+  while gt k 0 bound 24
+    k = sub k 1
+    putc_out get tmp k
+  end
+end
+
+fn arg_eq idx ulong s view uchar * to bool
+  n = argread idx argbuf 0 4096
+  if ne n long len s
+    ret false
+  end
+  m = len s
+  for i ulong m bound 4096
+    if ne get argbuf i get s i
+      ret false
+    end
+  end
+  ret true
+end
+
+text flag_st "--selftest"
+text def_root "/home/drakestapleton/work/ftlc-bench-env/data/croaring_realdata"
+
+fn has_selftest to bool
+  ac = argcnt
+  if le ac 1
+    ret false
+  end
+  for i ulong 16
+    if ge long i ac
+      break
+    end
+    if ge i 1
+      if arg_eq i flag_st
+        ret true
+      end
+    end
+  end
+  ret false
+end
+
+fn init_root_dir to void
+  ac = argcnt
+  if ge ac 2
+    if not arg_eq 1 flag_st
+      n = argread 1 root_dir 0 4096
+      if gt n 0
+        put root_len 0 ulong n
+        ret
+      end
+    end
+  end
+  m = len def_root
+  for i ulong m bound 4096
+    put root_dir i get def_root i
+  end
+  put root_len 0 m
+end
+
+note ---- Fast 64-bit SWAR popcount + 8-word Harley-Seal CSA bitset kernels ----
+fn popcnt64 x ulong to ulong inline
+  a = sub x and shr x 1 M55
+  b = add and a M33 and shr a 2 M33
+  c = and add b shr b 4 M0F
+  ret shr mul c M01 56
+end
+
+note Harley-Seal 8-word CSA intersection cardinality over 1024-word bitsets (5.875 ops/word!)
+fn bs_and_bs_card pa ulong pb ulong to ulong
+  ones = ulong 0
+  twos = ulong 0
+  fours = ulong 0
+  total8 = ulong 0
+  ia = pa
+  ib = pb
+  for step ulong 128
+    w0 = and get bs_pool ia get bs_pool ib
+    w1 = and get bs_pool add ia 1 get bs_pool add ib 1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = and get bs_pool add ia 2 get bs_pool add ib 2
+    w1 = and get bs_pool add ia 3 get bs_pool add ib 3
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f1 = or and twos t1 and u t2
+    twos = xor u t2
+
+    w0 = and get bs_pool add ia 4 get bs_pool add ib 4
+    w1 = and get bs_pool add ia 5 get bs_pool add ib 5
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = and get bs_pool add ia 6 get bs_pool add ib 6
+    w1 = and get bs_pool add ia 7 get bs_pool add ib 7
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f2 = or and twos t1 and u t2
+    twos = xor u t2
+
+    u = xor fours f1
+    eights = or and fours f1 and u f2
+    fours = xor u f2
+
+    eights = sub eights and shr eights 1 M55
+    eights = add and eights M33 and shr eights 2 M33
+    eights = and add eights shr eights 4 M0F
+    total8 = add total8 shr mul eights M01 56
+    ia = add ia 8
+    ib = add ib 8
+  end
+  r = mul total8 8
+  r = add r mul popcnt64 fours 4
+  r = add r mul popcnt64 twos 2
+  ret add r popcnt64 ones
+end
+
+note Single-pass Bitset OR Bitset -> bs_pool[po..po+1023] with Harley-Seal CSA popcount!
+fn bs_or_bs pa ulong pb ulong po ulong to ulong
+  ones = ulong 0
+  twos = ulong 0
+  fours = ulong 0
+  total8 = ulong 0
+  ia = pa
+  ib = pb
+  io = po
+  for step ulong 128
+    w0 = or get bs_pool ia get bs_pool ib
+    put bs_pool io w0
+    w1 = or get bs_pool add ia 1 get bs_pool add ib 1
+    put bs_pool add io 1 w1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = or get bs_pool add ia 2 get bs_pool add ib 2
+    put bs_pool add io 2 w0
+    w1 = or get bs_pool add ia 3 get bs_pool add ib 3
+    put bs_pool add io 3 w1
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f1 = or and twos t1 and u t2
+    twos = xor u t2
+
+    w0 = or get bs_pool add ia 4 get bs_pool add ib 4
+    put bs_pool add io 4 w0
+    w1 = or get bs_pool add ia 5 get bs_pool add ib 5
+    put bs_pool add io 5 w1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = or get bs_pool add ia 6 get bs_pool add ib 6
+    put bs_pool add io 6 w0
+    w1 = or get bs_pool add ia 7 get bs_pool add ib 7
+    put bs_pool add io 7 w1
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f2 = or and twos t1 and u t2
+    twos = xor u t2
+
+    u = xor fours f1
+    eights = or and fours f1 and u f2
+    fours = xor u f2
+
+    eights = sub eights and shr eights 1 M55
+    eights = add and eights M33 and shr eights 2 M33
+    eights = and add eights shr eights 4 M0F
+    total8 = add total8 shr mul eights M01 56
+    ia = add ia 8
+    ib = add ib 8
+    io = add io 8
+  end
+  r = mul total8 8
+  r = add r mul popcnt64 fours 4
+  r = add r mul popcnt64 twos 2
+  ret add r popcnt64 ones
+end
+
+note Single-pass Bitset AND Bitset -> bs_pool[po..po+1023] with Harley-Seal CSA popcount!
+fn bs_and_bs_direct pa ulong pb ulong po ulong to ulong
+  ones = ulong 0
+  twos = ulong 0
+  fours = ulong 0
+  total8 = ulong 0
+  ia = pa
+  ib = pb
+  io = po
+  for step ulong 128
+    w0 = and get bs_pool ia get bs_pool ib
+    put bs_pool io w0
+    w1 = and get bs_pool add ia 1 get bs_pool add ib 1
+    put bs_pool add io 1 w1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = and get bs_pool add ia 2 get bs_pool add ib 2
+    put bs_pool add io 2 w0
+    w1 = and get bs_pool add ia 3 get bs_pool add ib 3
+    put bs_pool add io 3 w1
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f1 = or and twos t1 and u t2
+    twos = xor u t2
+
+    w0 = and get bs_pool add ia 4 get bs_pool add ib 4
+    put bs_pool add io 4 w0
+    w1 = and get bs_pool add ia 5 get bs_pool add ib 5
+    put bs_pool add io 5 w1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = and get bs_pool add ia 6 get bs_pool add ib 6
+    put bs_pool add io 6 w0
+    w1 = and get bs_pool add ia 7 get bs_pool add ib 7
+    put bs_pool add io 7 w1
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f2 = or and twos t1 and u t2
+    twos = xor u t2
+
+    u = xor fours f1
+    eights = or and fours f1 and u f2
+    fours = xor u f2
+
+    eights = sub eights and shr eights 1 M55
+    eights = add and eights M33 and shr eights 2 M33
+    eights = and add eights shr eights 4 M0F
+    total8 = add total8 shr mul eights M01 56
+    ia = add ia 8
+    ib = add ib 8
+    io = add io 8
+  end
+  r = mul total8 8
+  r = add r mul popcnt64 fours 4
+  r = add r mul popcnt64 twos 2
+  ret add r popcnt64 ones
+end
+
+fn emit_bs_pool_extract_array key ulong pb ulong to ulong
+  k = ulong 0
+  for w ulong 1024
+    word = get bs_pool add pb w
+    base = shl w 6
+    while ne word 0 bound 65
+      tz = ctz word
+      put tmp_arr k ushort add base tz
+      k = add k 1
+      word = and word sub word 1
+    end
+  end
+  ret emit_container_array key k
+end
+
+fn set_bs_range_pool bp ulong lo ulong hi ulong to void
+  w0 = shr lo 6
+  w1 = shr hi 6
+  m_lo = shl U64_MAX and lo 63
+  m_hi = shr U64_MAX sub 63 and hi 63
+  if eq w0 w1
+    p = add bp w0
+    put bs_pool p or get bs_pool p and m_lo m_hi
+    ret
+  end
+  p0 = add bp w0
+  put bs_pool p0 or get bs_pool p0 m_lo
+  p1 = add bp w1
+  put bs_pool p1 or get bs_pool p1 m_hi
+  i = add w0 1
+  while lt i w1 bound 1024
+    put bs_pool add bp i U64_MAX
+    i = add i 1
+  end
+end
+
+fn bs_pool_popcnt bp ulong to ulong
+  ones = ulong 0
+  twos = ulong 0
+  fours = ulong 0
+  total8 = ulong 0
+  ia = bp
+  for step ulong 128
+    w0 = get bs_pool ia
+    w1 = get bs_pool add ia 1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = get bs_pool add ia 2
+    w1 = get bs_pool add ia 3
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f1 = or and twos t1 and u t2
+    twos = xor u t2
+
+    w0 = get bs_pool add ia 4
+    w1 = get bs_pool add ia 5
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = get bs_pool add ia 6
+    w1 = get bs_pool add ia 7
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f2 = or and twos t1 and u t2
+    twos = xor u t2
+
+    u = xor fours f1
+    eights = or and fours f1 and u f2
+    fours = xor u f2
+
+    eights = sub eights and shr eights 1 M55
+    eights = add and eights M33 and shr eights 2 M33
+    eights = and add eights shr eights 4 M0F
+    total8 = add total8 shr mul eights M01 56
+    ia = add ia 8
+  end
+  r = mul total8 8
+  r = add r mul popcnt64 fours 4
+  r = add r mul popcnt64 twos 2
+  ret add r popcnt64 ones
+end
+
+note Popcount of bitset slice [lo, hi] inclusive (0 <= lo <= hi <= 65535)
+fn bs_range_card pb ulong lo ulong hi ulong to ulong
+  w0 = shr lo 6
+  w1 = shr hi 6
+  m_lo = shl U64_MAX and lo 63
+  m_hi = shr U64_MAX sub 63 and hi 63
+  if eq w0 w1
+    ret popcnt64 and get bs_pool add pb w0 and m_lo m_hi
+  end
+  cnt = popcnt64 and get bs_pool add pb w0 m_lo
+  cnt = add cnt popcnt64 and get bs_pool add pb w1 m_hi
+  i = add w0 1
+  while lt i w1 bound 1024
+    cnt = add cnt popcnt64 get bs_pool add pb i
+    i = add i 1
+  end
+  ret cnt
+end
+
+note ---- Array & Array / Array & Bitset / Run & * Cardinality kernels ----
+fn bs_and_arr_card pb ulong pa ulong na ulong to ulong
+  cnt = ulong 0
+  i = ulong 0
+  lim = and na not ulong 3
+  while lt i lim bound 1025
+    v0 = ulong get arr_pool add pa i
+    v1 = ulong get arr_pool add pa add i 1
+    v2 = ulong get arr_pool add pa add i 2
+    v3 = ulong get arr_pool add pa add i 3
+    cnt = add cnt and shr get bs_pool add pb shr v0 6 and v0 63 1
+    cnt = add cnt and shr get bs_pool add pb shr v1 6 and v1 63 1
+    cnt = add cnt and shr get bs_pool add pb shr v2 6 and v2 63 1
+    cnt = add cnt and shr get bs_pool add pb shr v3 6 and v3 63 1
+    i = add i 4
+  end
+  while lt i na bound 4
+    v = ulong get arr_pool add pa i
+    cnt = add cnt and shr get bs_pool add pb shr v 6 and v 63 1
+    i = add i 1
+  end
+  ret cnt
+end
+
+fn arr_bsearch pa ulong n ulong target ulong to bool inline
+  lo = ulong 0
+  hi = n
+  while lt lo hi bound 16
+    mid = shr add lo hi 1
+    v = ulong get arr_pool add pa mid
+    if eq v target
+      ret true
+    end
+    if lt v target
+      lo = add mid 1
+    else
+      hi = mid
+    end
+  end
+  ret false
+end
+
+fn arr_and_arr_card pa ulong na ulong pb ulong nb ulong to ulong
+  if or eq na 0 eq nb 0
+    ret 0
+  end
+  if gt nb mul na 8
+    cnt = ulong 0
+    for i ulong na bound 4097
+      if arr_bsearch pb nb ulong get arr_pool add pa i
+        cnt = add cnt 1
+      end
+    end
+    ret cnt
+  end
+  if gt na mul nb 8
+    cnt = ulong 0
+    for i ulong nb bound 4097
+      if arr_bsearch pa na ulong get arr_pool add pb i
+        cnt = add cnt 1
+      end
+    end
+    ret cnt
+  end
+  cnt = ulong 0
+  ia = ulong 0
+  ib = ulong 0
+  while and lt ia na lt ib nb bound 8193
+    va = ulong get arr_pool add pa ia
+    vb = ulong get arr_pool add pb ib
+    if eq va vb
+      cnt = add cnt 1
+      ia = add ia 1
+      ib = add ib 1
+    else
+      if lt va vb
+        ia = add ia 1
+      else
+        ib = add ib 1
+      end
+    end
+  end
+  ret cnt
+end
+
+fn run_and_run_card pa ulong na ulong pb ulong nb ulong to ulong
+  cnt = ulong 0
+  ia = ulong 0
+  ib = ulong 0
+  while and lt ia na lt ib nb bound 4097
+    sa = ulong get run_pool add pa shl ia 1
+    ea = add sa ulong get run_pool add pa add shl ia 1 1
+    sb = ulong get run_pool add pb shl ib 1
+    eb = add sb ulong get run_pool add pb add shl ib 1 1
+    lo = sa
+    if gt sb lo
+      lo = sb
+    end
+    hi = ea
+    if lt eb hi
+      hi = eb
+    end
+    if le lo hi
+      cnt = add cnt add sub hi lo 1
+    end
+    if lt ea eb
+      ia = add ia 1
+    else
+      ib = add ib 1
+    end
+  end
+  ret cnt
+end
+
+fn run_and_arr_card pr ulong nr ulong pa ulong na ulong to ulong
+  cnt = ulong 0
+  ir = ulong 0
+  ia = ulong 0
+  while and lt ir nr lt ia na bound 6145
+    sr = ulong get run_pool add pr shl ir 1
+    er = add sr ulong get run_pool add pr add shl ir 1 1
+    va = ulong get arr_pool add pa ia
+    if lt va sr
+      ia = add ia 1
+    else
+      if gt va er
+        ir = add ir 1
+      else
+        cnt = add cnt 1
+        ia = add ia 1
+      end
+    end
+  end
+  ret cnt
+end
+
+fn run_and_bs_card pr ulong nr ulong pb ulong bcard ulong to ulong
+  if and eq nr 1 and eq ulong get run_pool pr 0 eq ulong get run_pool add pr 1 65535
+    ret bcard
+  end
+  cnt = ulong 0
+  for ir ulong nr bound 2049
+    sr = ulong get run_pool add pr shl ir 1
+    rl = ulong get run_pool add pr add shl ir 1 1
+    if eq rl 0
+      cnt = add cnt and shr get bs_pool add pb shr sr 6 and sr 63 1
+    else
+      cnt = add cnt bs_range_card pb sr add sr rl
+    end
+  end
+  ret cnt
+end
+
+fn container_and_card ca ulong cb ulong to ulong
+  ta = get c_type ca
+  tb = get c_type cb
+  pa = ulong get c_ptr ca
+  pb = ulong get c_ptr cb
+  if and eq ta TYPE_BITSET eq tb TYPE_BITSET
+    ret bs_and_bs_card pa pb
+  end
+  if eq ta TYPE_BITSET
+    if eq tb TYPE_ARRAY
+      ret bs_and_arr_card pa pb ulong get c_card cb
+    end
+    ret run_and_bs_card pb ulong get c_aux cb pa ulong get c_card ca
+  end
+  if eq tb TYPE_BITSET
+    if eq ta TYPE_ARRAY
+      ret bs_and_arr_card pb pa ulong get c_card ca
+    end
+    ret run_and_bs_card pa ulong get c_aux ca pb ulong get c_card cb
+  end
+  if and eq ta TYPE_ARRAY eq tb TYPE_ARRAY
+    ret arr_and_arr_card pa ulong get c_card ca pb ulong get c_card cb
+  end
+  if and eq ta TYPE_RUN eq tb TYPE_RUN
+    ret run_and_run_card pa ulong get c_aux ca pb ulong get c_aux cb
+  end
+  if eq ta TYPE_RUN
+    ret run_and_arr_card pa ulong get c_aux ca pb ulong get c_card cb
+  end
+  ret run_and_arr_card pb ulong get c_aux cb pa ulong get c_card ca
+end
+
+note ---- Materialized Container Builders & Union/Intersection ----
+fn set_bs_range_tmp lo ulong hi ulong to void
+  w0 = shr lo 6
+  w1 = shr hi 6
+  m_lo = shl U64_MAX and lo 63
+  m_hi = shr U64_MAX sub 63 and hi 63
+  if eq w0 w1
+    put tmp_bs w0 or get tmp_bs w0 and m_lo m_hi
+    ret
+  end
+  put tmp_bs w0 or get tmp_bs w0 m_lo
+  put tmp_bs w1 or get tmp_bs w1 m_hi
+  i = add w0 1
+  while lt i w1 bound 1024
+    put tmp_bs i U64_MAX
+    i = add i 1
+  end
+end
+
+fn clear_tmp_bs to void
+  for i ulong 1024
+    put tmp_bs i 0
+  end
+end
+
+fn bs_copy_to_tmp pb ulong to void
+  for i ulong 1024
+    put tmp_bs i get bs_pool add pb i
+  end
+end
+
+fn tmp_bs_popcnt to ulong
+  ones = ulong 0
+  twos = ulong 0
+  fours = ulong 0
+  total8 = ulong 0
+  i = ulong 0
+  while lt i 1024 bound 129
+    w0 = get tmp_bs i
+    w1 = get tmp_bs add i 1
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = get tmp_bs add i 2
+    w1 = get tmp_bs add i 3
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f1 = or and twos t1 and u t2
+    twos = xor u t2
+
+    w0 = get tmp_bs add i 4
+    w1 = get tmp_bs add i 5
+    u = xor ones w0
+    t1 = or and ones w0 and u w1
+    ones = xor u w1
+
+    w0 = get tmp_bs add i 6
+    w1 = get tmp_bs add i 7
+    u = xor ones w0
+    t2 = or and ones w0 and u w1
+    ones = xor u w1
+
+    u = xor twos t1
+    f2 = or and twos t1 and u t2
+    twos = xor u t2
+
+    u = xor fours f1
+    eights = or and fours f1 and u f2
+    fours = xor u f2
+
+    total8 = add total8 popcnt64 eights
+    i = add i 8
+  end
+  r = mul total8 8
+  r = add r mul popcnt64 fours 4
+  r = add r mul popcnt64 twos 2
+  ret add r popcnt64 ones
+end
+
+fn emit_container_array key ulong n ulong to ulong
+  ci = get c_cnt 0
+  put c_cnt 0 add ci 1
+  ap = get pool_pos 0
+  put pool_pos 0 add ap n
+  for i ulong n bound 4097
+    put arr_pool add ap i get tmp_arr i
+  end
+  put c_key ci ushort key
+  put c_type ci TYPE_ARRAY
+  put c_card ci uint n
+  put c_aux ci uint n
+  put c_ptr ci uint ap
+  ret ci
+end
+
+fn emit_container_run key ulong nr ulong card ulong to ulong
+  ci = get c_cnt 0
+  put c_cnt 0 add ci 1
+  rp = get pool_pos 2
+  put pool_pos 2 add rp shl nr 1
+  lim = shl nr 1
+  for i ulong lim bound 4097
+    put run_pool add rp i get tmp_run i
+  end
+  put c_key ci ushort key
+  put c_type ci TYPE_RUN
+  put c_card ci uint card
+  put c_aux ci uint nr
+  put c_ptr ci uint rp
+  ret ci
+end
+
+fn emit_container_tmp_bs key ulong card ulong to ulong
+  ci = get c_cnt 0
+  put c_cnt 0 add ci 1
+  bp = get pool_pos 1
+  put pool_pos 1 add bp 1024
+  for i ulong 1024
+    put bs_pool add bp i get tmp_bs i
+  end
+  put c_key ci ushort key
+  put c_type ci TYPE_BITSET
+  put c_card ci uint card
+  put c_aux ci uint 1024
+  put c_ptr ci uint bp
+  ret ci
+end
+
+fn emit_container_clone src ulong to ulong
+  ci = get c_cnt 0
+  put c_cnt 0 add ci 1
+  put c_key ci get c_key src
+  put c_type ci get c_type src
+  put c_card ci get c_card src
+  put c_aux ci get c_aux src
+  put c_ptr ci get c_ptr src
+  ret ci
+end
+
+fn emit_tmp_bs_extract_array key ulong card ulong to ulong
+  k = ulong 0
+  for w ulong 1024
+    word = get tmp_bs w
+    base = shl w 6
+    while ne word 0 bound 65
+      tz = ctz word
+      put tmp_arr k ushort add base tz
+      k = add k 1
+      word = and word sub word 1
+    end
+  end
+  ret emit_container_array key k
+end
+
+fn or_container_into_tmp_bs c ulong to void
+  t = get c_type c
+  p = ulong get c_ptr c
+  if eq t TYPE_BITSET
+    for i ulong 1024
+      put tmp_bs i or get tmp_bs i get bs_pool add p i
+    end
+    ret
+  end
+  if eq t TYPE_ARRAY
+    n = ulong get c_card c
+    for i ulong n bound 4097
+      v = ulong get arr_pool add p i
+      wi = shr v 6
+      put tmp_bs wi or get tmp_bs wi shl ulong 1 and v 63
+    end
+    ret
+  end
+  nr = ulong get c_aux c
+  for ir ulong nr bound 2049
+    sr = ulong get run_pool add p shl ir 1
+    er = add sr ulong get run_pool add p add shl ir 1 1
+    set_bs_range_tmp sr er
+  end
+end
+
+fn container_or_emit ca ulong cb ulong key ulong to ulong
+  ta = get c_type ca
+  tb = get c_type cb
+  pa = ulong get c_ptr ca
+  pb = ulong get c_ptr cb
+
+  note Full container fast path
+  if eq ulong get c_card ca 65536
+    ret emit_container_clone ca
+  end
+  if eq ulong get c_card cb 65536
+    ret emit_container_clone cb
+  end
+
+  note Bitset | Bitset fast single-pass path directly into bs_pool
+  if and eq ta TYPE_BITSET eq tb TYPE_BITSET
+    ci = get c_cnt 0
+    put c_cnt 0 add ci 1
+    bp = get pool_pos 1
+    put pool_pos 1 add bp 1024
+    card = bs_or_bs pa pb bp
+    put c_key ci ushort key
+    put c_type ci TYPE_BITSET
+    put c_card ci uint card
+    put c_aux ci uint 1024
+    put c_ptr ci uint bp
+    ret ci
+  end
+
+  note Array | Array fast sorted merge
+  if and eq ta TYPE_ARRAY eq tb TYPE_ARRAY
+    na = ulong get c_card ca
+    nb = ulong get c_card cb
+    ia = ulong 0
+    ib = ulong 0
+    k = ulong 0
+    while and lt ia na lt ib nb bound 8193
+      va = ulong get arr_pool add pa ia
+      vb = ulong get arr_pool add pb ib
+      if lt va vb
+        put tmp_arr k ushort va
+        ia = add ia 1
+      else
+        if gt va vb
+          put tmp_arr k ushort vb
+          ib = add ib 1
+        else
+          put tmp_arr k ushort va
+          ia = add ia 1
+          ib = add ib 1
+        end
+      end
+      k = add k 1
+    end
+    while lt ia na bound 4097
+      put tmp_arr k get arr_pool add pa ia
+      ia = add ia 1
+      k = add k 1
+    end
+    while lt ib nb bound 4097
+      put tmp_arr k get arr_pool add pb ib
+      ib = add ib 1
+      k = add k 1
+    end
+    if le k ARRAY_MAX_CARD
+      ret emit_container_array key k
+    end
+    clear_tmp_bs
+    for i ulong k bound 8193
+      v = ulong get tmp_arr i
+      wi = shr v 6
+      put tmp_bs wi or get tmp_bs wi shl ulong 1 and v 63
+    end
+    ret emit_container_tmp_bs key k
+  end
+
+  note Bitset | Array direct into bs_pool (zero tmp_bs double-copy!)
+  if and eq ta TYPE_BITSET eq tb TYPE_ARRAY
+    ci = get c_cnt 0
+    put c_cnt 0 add ci 1
+    bp = get pool_pos 1
+    put pool_pos 1 add bp 1024
+    for i ulong 1024
+      put bs_pool add bp i get bs_pool add pa i
+    end
+    card = ulong get c_card ca
+    nb = ulong get c_card cb
+    for i ulong nb bound 4097
+      v = ulong get arr_pool add pb i
+      wi = add bp shr v 6
+      bit = shl ulong 1 and v 63
+      w = get bs_pool wi
+      if eq and w bit 0
+        put bs_pool wi or w bit
+        card = add card 1
+      end
+    end
+    put c_key ci ushort key
+    put c_type ci TYPE_BITSET
+    put c_card ci uint card
+    put c_aux ci uint 1024
+    put c_ptr ci uint bp
+    ret ci
+  end
+  if and eq tb TYPE_BITSET eq ta TYPE_ARRAY
+    ci = get c_cnt 0
+    put c_cnt 0 add ci 1
+    bp = get pool_pos 1
+    put pool_pos 1 add bp 1024
+    for i ulong 1024
+      put bs_pool add bp i get bs_pool add pb i
+    end
+    card = ulong get c_card cb
+    na = ulong get c_card ca
+    for i ulong na bound 4097
+      v = ulong get arr_pool add pa i
+      wi = add bp shr v 6
+      bit = shl ulong 1 and v 63
+      w = get bs_pool wi
+      if eq and w bit 0
+        put bs_pool wi or w bit
+        card = add card 1
+      end
+    end
+    put c_key ci ushort key
+    put c_type ci TYPE_BITSET
+    put c_card ci uint card
+    put c_aux ci uint 1024
+    put c_ptr ci uint bp
+    ret ci
+  end
+
+  note Bitset | Run direct into bs_pool (single copy + range set + Harley-Seal popcount!)
+  if or and eq ta TYPE_BITSET eq tb TYPE_RUN and eq tb TYPE_BITSET eq ta TYPE_RUN
+    pbs = pa
+    pr = pb
+    nr = ulong get c_aux cb
+    if eq ta TYPE_RUN
+      pbs = pb
+      pr = pa
+      nr = ulong get c_aux ca
+    end
+    ci = get c_cnt 0
+    put c_cnt 0 add ci 1
+    bp = get pool_pos 1
+    put pool_pos 1 add bp 1024
+    for i ulong 1024
+      put bs_pool add bp i get bs_pool add pbs i
+    end
+    for ir ulong nr bound 2049
+      sr = ulong get run_pool add pr shl ir 1
+      er = add sr ulong get run_pool add pr add shl ir 1 1
+      set_bs_range_pool bp sr er
+    end
+    card = bs_pool_popcnt bp
+    put c_key ci ushort key
+    put c_type ci TYPE_BITSET
+    put c_card ci uint card
+    put c_aux ci uint 1024
+    put c_ptr ci uint bp
+    ret ci
+  end
+
+  note Run | Run direct 2-pointer sorted interval union!
+  if and eq ta TYPE_RUN eq tb TYPE_RUN
+    na = ulong get c_aux ca
+    nb = ulong get c_aux cb
+    ia = ulong 0
+    ib = ulong 0
+    nr = ulong 0
+    card = ulong 0
+    has_cur = ulong 0
+    cs = ulong 0
+    ce = ulong 0
+    while or lt ia na lt ib nb bound 4097
+      ns = ulong 0
+      ne_v = ulong 0
+      if eq ib nb
+        ns = ulong get run_pool add pa shl ia 1
+        ne_v = add ns ulong get run_pool add pa add shl ia 1 1
+        ia = add ia 1
+      else
+        if eq ia na
+          ns = ulong get run_pool add pb shl ib 1
+          ne_v = add ns ulong get run_pool add pb add shl ib 1 1
+          ib = add ib 1
+        else
+          sa = ulong get run_pool add pa shl ia 1
+          sb = ulong get run_pool add pb shl ib 1
+          if le sa sb
+            ns = sa
+            ne_v = add sa ulong get run_pool add pa add shl ia 1 1
+            ia = add ia 1
+          else
+            ns = sb
+            ne_v = add sb ulong get run_pool add pb add shl ib 1 1
+            ib = add ib 1
+          end
+        end
+      end
+      if eq has_cur 0
+        cs = ns
+        ce = ne_v
+        has_cur = ulong 1
+      else
+        if le ns add ce 1
+          if gt ne_v ce
+            ce = ne_v
+          end
+        else
+          put tmp_run shl nr 1 ushort cs
+          put tmp_run add shl nr 1 1 ushort sub ce cs
+          nr = add nr 1
+          card = add card add sub ce cs 1
+          cs = ns
+          ce = ne_v
+        end
+      end
+    end
+    if ne has_cur 0
+      put tmp_run shl nr 1 ushort cs
+      put tmp_run add shl nr 1 1 ushort sub ce cs
+      nr = add nr 1
+      card = add card add sub ce cs 1
+    end
+    ret emit_container_run key nr card
+  end
+
+  note General fallback (Run | Array) via tmp_bs
+  clear_tmp_bs
+  or_container_into_tmp_bs ca
+  or_container_into_tmp_bs cb
+  card = tmp_bs_popcnt
+  if le card ARRAY_MAX_CARD
+    ret emit_tmp_bs_extract_array key card
+  end
+  ret emit_container_tmp_bs key card
+end
+
+fn container_and_emit ca ulong cb ulong key ulong to ulong
+  ta = get c_type ca
+  tb = get c_type cb
+  pa = ulong get c_ptr ca
+  pb = ulong get c_ptr cb
+
+  if and eq ta TYPE_BITSET eq tb TYPE_BITSET
+    bp = get pool_pos 1
+    card = bs_and_bs_direct pa pb bp
+    if eq card 0
+      ret 0
+    end
+    if le card ARRAY_MAX_CARD
+      ret emit_bs_pool_extract_array key bp
+    end
+    ci = get c_cnt 0
+    put c_cnt 0 add ci 1
+    put pool_pos 1 add bp 1024
+    put c_key ci ushort key
+    put c_type ci TYPE_BITSET
+    put c_card ci uint card
+    put c_aux ci uint 1024
+    put c_ptr ci uint bp
+    ret ci
+  end
+
+  if and eq ta TYPE_ARRAY eq tb TYPE_ARRAY
+    na = ulong get c_card ca
+    nb = ulong get c_card cb
+    ia = ulong 0
+    ib = ulong 0
+    k = ulong 0
+    while and lt ia na lt ib nb bound 8193
+      va = ulong get arr_pool add pa ia
+      vb = ulong get arr_pool add pb ib
+      if eq va vb
+        put tmp_arr k ushort va
+        k = add k 1
+        ia = add ia 1
+        ib = add ib 1
+      else
+        if lt va vb
+          ia = add ia 1
+        else
+          ib = add ib 1
+        end
+      end
+    end
+    if eq k 0
+      ret 0
+    end
+    ret emit_container_array key k
+  end
+
+  if and eq ta TYPE_BITSET eq tb TYPE_ARRAY
+    nb = ulong get c_card cb
+    k = ulong 0
+    for i ulong nb bound 4097
+      v = ulong get arr_pool add pb i
+      if ne and shr get bs_pool add pa shr v 6 and v 63 1 0
+        put tmp_arr k ushort v
+        k = add k 1
+      end
+    end
+    if eq k 0
+      ret 0
+    end
+    ret emit_container_array key k
+  end
+
+  if and eq tb TYPE_BITSET eq ta TYPE_ARRAY
+    na = ulong get c_card ca
+    k = ulong 0
+    for i ulong na bound 4097
+      v = ulong get arr_pool add pa i
+      if ne and shr get bs_pool add pb shr v 6 and v 63 1 0
+        put tmp_arr k ushort v
+        k = add k 1
+      end
+    end
+    if eq k 0
+      ret 0
+    end
+    ret emit_container_array key k
+  end
+
+  if and eq ta TYPE_RUN eq tb TYPE_RUN
+    na = ulong get c_aux ca
+    nb = ulong get c_aux cb
+    ia = ulong 0
+    ib = ulong 0
+    nr = ulong 0
+    card = ulong 0
+    while and lt ia na lt ib nb bound 4097
+      sa = ulong get run_pool add pa shl ia 1
+      ea = add sa ulong get run_pool add pa add shl ia 1 1
+      sb = ulong get run_pool add pb shl ib 1
+      eb = add sb ulong get run_pool add pb add shl ib 1 1
+      lo = sa
+      if gt sb lo
+        lo = sb
+      end
+      hi = ea
+      if lt eb hi
+        hi = eb
+      end
+      if le lo hi
+        put tmp_run shl nr 1 ushort lo
+        put tmp_run add shl nr 1 1 ushort sub hi lo
+        nr = add nr 1
+        card = add card add sub hi lo 1
+      end
+      if lt ea eb
+        ia = add ia 1
+      else
+        ib = add ib 1
+      end
+    end
+    if eq card 0
+      ret 0
+    end
+    ret emit_container_run key nr card
+  end
+
+  if or eq ta TYPE_ARRAY eq tb TYPE_ARRAY
+    pr = pa
+    nr = ulong get c_aux ca
+    par = pb
+    nar = ulong get c_card cb
+    if eq ta TYPE_ARRAY
+      pr = pb
+      nr = ulong get c_aux cb
+      par = pa
+      nar = ulong get c_card ca
+    end
+    ir = ulong 0
+    ia = ulong 0
+    k = ulong 0
+    while and lt ir nr lt ia nar bound 6145
+      sr = ulong get run_pool add pr shl ir 1
+      er = add sr ulong get run_pool add pr add shl ir 1 1
+      va = ulong get arr_pool add par ia
+      if lt va sr
+        ia = add ia 1
+      else
+        if gt va er
+          ir = add ir 1
+        else
+          put tmp_arr k ushort va
+          k = add k 1
+          ia = add ia 1
+        end
+      end
+    end
+    if eq k 0
+      ret 0
+    end
+    ret emit_container_array key k
+  end
+
+  note Run & Bitset
+  pr = pa
+  nr = ulong get c_aux ca
+  pbs = pb
+  if eq ta TYPE_BITSET
+    pr = pb
+    nr = ulong get c_aux cb
+    pbs = pa
+  end
+  clear_tmp_bs
+  for ir ulong nr bound 2049
+    sr = ulong get run_pool add pr shl ir 1
+    er = add sr ulong get run_pool add pr add shl ir 1 1
+    set_bs_range_tmp sr er
+  end
+  for w ulong 1024
+    put tmp_bs w and get tmp_bs w get bs_pool add pbs w
+  end
+  card = tmp_bs_popcnt
+  if eq card 0
+    ret 0
+  end
+  if le card ARRAY_MAX_CARD
+    ret emit_tmp_bs_extract_array key card
+  end
+  ret emit_container_tmp_bs key card
+end
+
+note ---- Bitmap-level operations ----
+fn roaring_and_cardinality ba ulong bb ulong to ulong
+  oa = ulong get bm_off ba
+  na = ulong get bm_cnt ba
+  ob = ulong get bm_off bb
+  nb = ulong get bm_cnt bb
+  ia = ulong 0
+  ib = ulong 0
+  card = ulong 0
+  while and lt ia na lt ib nb bound 65536
+    ka = ulong get c_key add oa ia
+    kb = ulong get c_key add ob ib
+    if eq ka kb
+      card = add card container_and_card add oa ia add ob ib
+      ia = add ia 1
+      ib = add ib 1
+    else
+      if lt ka kb
+        ia = add ia 1
+      else
+        ib = add ib 1
+      end
+    end
+  end
+  ret card
+end
+
+fn roaring_or_card_materialized ba ulong bb ulong to ulong
+  save_c = get c_cnt 0
+  save_a = get pool_pos 0
+  save_b = get pool_pos 1
+  save_r = get pool_pos 2
+
+  oa = ulong get bm_off ba
+  na = ulong get bm_cnt ba
+  ob = ulong get bm_off bb
+  nb = ulong get bm_cnt bb
+  ia = ulong 0
+  ib = ulong 0
+  total = ulong 0
+
+  while and lt ia na lt ib nb bound 65536
+    ka = ulong get c_key add oa ia
+    kb = ulong get c_key add ob ib
+    if eq ka kb
+      ci = container_or_emit add oa ia add ob ib ka
+      total = add total ulong get c_card ci
+      ia = add ia 1
+      ib = add ib 1
+    else
+      if lt ka kb
+        ci = emit_container_clone add oa ia
+        total = add total ulong get c_card ci
+        ia = add ia 1
+      else
+        ci = emit_container_clone add ob ib
+        total = add total ulong get c_card ci
+        ib = add ib 1
+      end
+    end
+  end
+  while lt ia na bound 65536
+    ci = emit_container_clone add oa ia
+    total = add total ulong get c_card ci
+    ia = add ia 1
+  end
+  while lt ib nb bound 65536
+    ci = emit_container_clone add ob ib
+    total = add total ulong get c_card ci
+    ib = add ib 1
+  end
+
+  put c_cnt 0 save_c
+  put pool_pos 0 save_a
+  put pool_pos 1 save_b
+  put pool_pos 2 save_r
+  ret total
+end
+
+fn roaring_and_card_materialized ba ulong bb ulong to ulong
+  save_c = get c_cnt 0
+  save_a = get pool_pos 0
+  save_b = get pool_pos 1
+  save_r = get pool_pos 2
+
+  oa = ulong get bm_off ba
+  na = ulong get bm_cnt ba
+  ob = ulong get bm_off bb
+  nb = ulong get bm_cnt bb
+  ia = ulong 0
+  ib = ulong 0
+  total = ulong 0
+
+  while and lt ia na lt ib nb bound 65536
+    ka = ulong get c_key add oa ia
+    kb = ulong get c_key add ob ib
+    if eq ka kb
+      ci = container_and_emit add oa ia add ob ib ka
+      if ge ci save_c
+        total = add total ulong get c_card ci
+      end
+      ia = add ia 1
+      ib = add ib 1
+    else
+      if lt ka kb
+        ia = add ia 1
+      else
+        ib = add ib 1
+      end
+    end
+  end
+
+  put c_cnt 0 save_c
+  put pool_pos 0 save_a
+  put pool_pos 1 save_b
+  put pool_pos 2 save_r
+  ret total
+end
+
+fn roaring_contains b ulong val ulong to ulong
+  hk = shr val 16
+  lk = and val 65535
+  off = ulong get bm_off b
+  n = ulong get bm_cnt b
+  lo = ulong 0
+  hi = n
+  found = ulong 0
+  ci = ulong 0
+  while lt lo hi bound 20
+    mid = shr add lo hi 1
+    k = ulong get c_key add off mid
+    if eq k hk
+      found = ulong 1
+      ci = add off mid
+      break
+    end
+    if lt k hk
+      lo = add mid 1
+    else
+      hi = mid
+    end
+  end
+  if eq found 0
+    ret 0
+  end
+  t = get c_type ci
+  p = ulong get c_ptr ci
+  if eq t TYPE_BITSET
+    ret and shr get bs_pool add p shr lk 6 and lk 63 1
+  end
+  if eq t TYPE_ARRAY
+    alo = ulong 0
+    ahi = ulong get c_card ci
+    while lt alo ahi bound 16
+      amid = shr add alo ahi 1
+      av = ulong get arr_pool add p amid
+      if eq av lk
+        ret 1
+      end
+      if lt av lk
+        alo = add amid 1
+      else
+        ahi = amid
+      end
+    end
+    ret 0
+  end
+  nr = ulong get c_aux ci
+  rlo = ulong 0
+  rhi = nr
+  while lt rlo rhi bound 16
+    rmid = shr add rlo rhi 1
+    sr = ulong get run_pool add p shl rmid 1
+    if lt lk sr
+      rhi = rmid
+    else
+      er = add sr ulong get run_pool add p add shl rmid 1 1
+      if le lk er
+        ret 1
+      end
+      rlo = add rmid 1
+    end
+  end
+  ret 0
+end
+
+note ---- Build a run-optimized Roaring bitmap from sorted unique uint32 slice raw_vals[off..off+n-1] ----
+fn build_container_from_tmp_arr key ulong n ulong to void
+  note Count runs to decide exact CRoaring optimal container (run vs array vs bitset)
+  nr = ulong 0
+  i = ulong 0
+  while lt i n bound 65537
+    s = ulong get tmp_arr i
+    e = s
+    i = add i 1
+    while lt i n bound 65537
+      v = ulong get tmp_arr i
+      if eq v add e 1
+        e = v
+        i = add i 1
+      else
+        break
+      end
+    end
+    if lt nr 32768
+      put tmp_run shl nr 1 ushort s
+      put tmp_run add shl nr 1 1 ushort sub e s
+    end
+    nr = add nr 1
+  end
+
+  run_bytes = add 2 mul nr 4
+  if le n ARRAY_MAX_CARD
+    arr_bytes = mul n 2
+    if lt run_bytes arr_bytes
+      dummy = emit_container_run key nr n
+      ret
+    end
+    dummy = emit_container_array key n
+    ret
+  end
+  note Performance-optimal run threshold: convert dense containers to RUN only
+  note when nr <= 256 (genuine long runs), keeping fragmented dense sets as fast BITSETs!
+  if le nr 256
+    dummy = emit_container_run key nr n
+    ret
+  end
+  clear_tmp_bs
+  for j ulong n bound 65537
+    v = ulong get tmp_arr j
+    wi = shr v 6
+    put tmp_bs wi or get tmp_bs wi shl ulong 1 and v 63
+  end
+  dummy = emit_container_tmp_bs key n
+end
+
+fn build_bitmap_from_raw b ulong off ulong n ulong to void
+  start_c = get c_cnt 0
+  put bm_off b uint start_c
+  put bm_arr_off b uint off
+  put bm_arr_len b uint n
+  if eq n 0
+    put bm_cnt b uint 0
+    put bm_lo b uint 0
+    put bm_hi b uint 1
+    ret
+  end
+  put bm_lo b get raw_vals off
+  put bm_hi b get raw_vals sub add off n 1
+
+  i = ulong 0
+  while lt i n bound 15000001
+    v0 = ulong get raw_vals add off i
+    hk = shr v0 16
+    k = ulong 0
+    prev = ulong 70000
+    while lt i n bound 65537
+      v = ulong get raw_vals add off i
+      if ne shr v 16 hk
+        break
+      end
+      lk = and v 65535
+      if ne lk prev
+        put tmp_arr k ushort lk
+        k = add k 1
+        prev = lk
+      end
+      i = add i 1
+    end
+    build_container_from_tmp_arr hk k
+  end
+  put bm_cnt b uint sub get c_cnt 0 start_c
+end
+
+note ---- Directory scanner + exact strcmp lexicographical sort + fast CSV parser ----
+fn fname_cmp a ulong b ulong to long
+  oa = mul a 128
+  ob = mul b 128
+  la = ulong get fname_len a
+  lb = ulong get fname_len b
+  ml = la
+  if lt lb ml
+    ml = lb
+  end
+  for i ulong ml bound 128
+    ca = ulong get fname_buf add oa i
+    cb = ulong get fname_buf add ob i
+    if ne ca cb
+      ret sub long ca long cb
+    end
+  end
+  ret sub long la long lb
+end
+
+fn ends_with_txt off ulong flen ulong to bool
+  if lt flen 4
+    ret false
+  end
+  p = sub add off flen 4
+  if ne get fname_buf p 46
+    ret false
+  end
+  if ne get fname_buf add p 1 116
+    ret false
+  end
+  if ne get fname_buf add p 2 120
+    ret false
+  end
+  ret eq get fname_buf add p 3 116
+end
+
+fn load_dataset ds view uchar * to ulong
+  note Reset pools & counts
+  put pool_pos 0 0
+  put pool_pos 1 0
+  put pool_pos 2 0
+  put c_cnt 0 0
+  put raw_cnt 0 0
+
+  note Build dir path: root_dir + "/" + ds
+  rl = get root_len 0
+  for i ulong rl bound 4096
+    put path_buf i get root_dir i
+  end
+  put path_buf rl uchar 47
+  dl = len ds
+  for i ulong dl bound 256
+    put path_buf add add rl 1 i get ds i
+  end
+  dir_len = add add rl 1 dl
+
+  dfd = int fopen path_buf 0 dir_len 0 0
+  if lt dfd 0
+    ret 0
+  end
+
+  nf = ulong 0
+  while true bound 256
+    nread = getdnts dfd dirent_buf 0 65536
+    if le nread 0
+      break
+    end
+    nr_u = ulong nread
+    pos = ulong 0
+    while lt pos nr_u bound 4096
+      reclen = or ulong get dirent_buf add pos 16 shl ulong get dirent_buf add pos 17 8
+      if eq reclen 0
+        break
+      end
+      ns = add pos 19
+      fl = ulong 0
+      while and lt add ns fl nr_u ne get dirent_buf add ns fl 0 bound 127
+        fl = add fl 1
+      end
+      if and lt nf 512 gt fl 4
+        dst = mul nf 128
+        for k ulong fl bound 128
+          put fname_buf add dst k get dirent_buf add ns k
+        end
+        if ends_with_txt dst fl
+          put fname_len nf uint fl
+          put fname_ord nf uint nf
+          nf = add nf 1
+        end
+      end
+      pos = add pos reclen
+    end
+  end
+  cl = fclose dfd
+
+  note Insertion sort filenames in exact strcmp order
+  for i ulong nf bound 512
+    if gt i 0
+      key_id = ulong get fname_ord i
+      j = i
+      while gt j 0 bound 512
+        prev_id = ulong get fname_ord sub j 1
+        if gt fname_cmp prev_id key_id 0
+          put fname_ord j uint prev_id
+          j = sub j 1
+        else
+          break
+        end
+      end
+      put fname_ord j uint key_id
+    end
+  end
+
+  note Load and parse each sorted .txt file
+  put path_buf dir_len uchar 47
+  for bi ulong nf bound 512
+    fid = ulong get fname_ord bi
+    fl = ulong get fname_len fid
+    foff = mul fid 128
+    for k ulong fl bound 128
+      put path_buf add add dir_len 1 k get fname_buf add foff k
+    end
+    plen = add add dir_len 1 fl
+
+    fd = int fopen path_buf 0 plen 0 0
+    if lt fd 0
+      ret 0
+    end
+    ftot = ulong 0
+    while lt ftot 8388608 bound 1024
+      rd = read fd fbuf ftot sub 8388608 ftot
+      if le rd 0
+        break
+      end
+      ftot = add ftot ulong rd
+    end
+    cl2 = fclose fd
+
+    roff = get raw_cnt 0
+    rc = roff
+    in_num = ulong 0
+    acc = ulong 0
+    for p ulong ftot bound 8388608
+      ch = ulong get fbuf p
+      if and ge ch 48 le ch 57
+        acc = add mul acc 10 sub ch 48
+        in_num = ulong 1
+      else
+        if ne in_num 0
+          put raw_vals rc uint acc
+          rc = add rc 1
+          acc = ulong 0
+          in_num = ulong 0
+        end
+      end
+    end
+    if ne in_num 0
+      put raw_vals rc uint acc
+      rc = add rc 1
+    end
+    put raw_cnt 0 rc
+    build_bitmap_from_raw bi roff sub rc roff
+  end
+  ret nf
+end
+
+note Exact xorshift64 RNG from croaring_bench.c
+global rng_st ulong 1
+
+fn rng_next to ulong inline
+  x = get rng_st 0
+  x = xor x shl x 13
+  x = xor x shr x 7
+  x = xor x shl x 17
+  put rng_st 0 x
+  ret x
+end
+
+fn build_contains_queries nb ulong to void
+  for i ulong nb bound 512
+    n = ulong get bm_arr_len i
+    off = ulong get bm_arr_off i
+    lo = ulong get bm_lo i
+    hi = ulong get bm_hi i
+    span = add sub hi lo 1
+    qbase = mul i QUERIES_PER_BM
+    for k ulong QUERIES_PER_BM bound 2001
+      rv = rng_next
+      if and ne and k 1 0 gt n 0
+        put qbuf add qbase k get raw_vals add off rem rv n
+      else
+        put qbuf add qbase k uint add lo rem rv span
+      end
+    end
+  end
+end
+
+note ---- Comprehensive self-test ----
+text msg_st_fail "SELFTEST FAIL croaring\n"
+text msg_st_pass "SELFTEST PASS croaring checks="
+text msg_nl "\n"
+
+fn run_selftest to int
+  put pool_pos 0 0
+  put pool_pos 1 0
+  put pool_pos 2 0
+  put c_cnt 0 0
+  put raw_cnt 0 0
+  checks = ulong 0
+
+  note Bitmap 0: sparse array (0, 2, 4, ..., 1998) -> 1000 elements, array container
+  for i ulong 1000
+    put raw_vals i uint mul i 2
+  end
+  build_bitmap_from_raw 0 0 1000
+
+  note Bitmap 1: sparse array (0, 3, 6, ..., 2997) -> 1000 elements, array container
+  for i ulong 1000
+    put raw_vals add 1000 i uint mul i 3
+  end
+  build_bitmap_from_raw 1 1000 1000
+
+  note Intersection of {2i < 2000} and {3j < 3000} = multiples of 6 in 0..1998 -> 334 elements
+  c01 = roaring_and_cardinality 0 1
+  if ne c01 334
+    puts_out msg_st_fail
+    flush_out
+    ret 1
+  end
+  if ne roaring_and_card_materialized 0 1 334
+    puts_out msg_st_fail
+    flush_out
+    ret 2
+  end
+  if ne roaring_or_card_materialized 0 1 1666
+    puts_out msg_st_fail
+    flush_out
+    ret 3
+  end
+  checks = add checks 3
+
+  note Bitmap 2: dense bitset (even numbers 0, 2, ..., 65534 -> 32768 elements, 32768 runs -> bitset!)
+  off2 = ulong 2000
+  for i ulong 32768
+    put raw_vals add off2 i uint mul i 2
+  end
+  build_bitmap_from_raw 2 off2 32768
+
+  note Bitmap 3: dense bitset (multiples of 3: 0, 3, ..., 65535 -> 21846 elements -> bitset!)
+  off3 = add off2 32768
+  for i ulong 21846
+    put raw_vals add off3 i uint mul i 3
+  end
+  build_bitmap_from_raw 3 off3 21846
+
+  note Intersection of even and mult-of-3 in 0..65535 = mult of 6 in 0..65535 -> 10923 elements!
+  if ne roaring_and_cardinality 2 3 10923
+    puts_out msg_st_fail
+    flush_out
+    ret 4
+  end
+  if ne roaring_and_card_materialized 2 3 10923
+    puts_out msg_st_fail
+    flush_out
+    ret 5
+  end
+  note Union = 32768 + 21846 - 10923 = 43691
+  if ne roaring_or_card_materialized 2 3 43691
+    puts_out msg_st_fail
+    flush_out
+    ret 6
+  end
+  checks = add checks 3
+
+  note Bitmap 4: run container (contiguous [100..5099] and [10000..19999] -> 15000 elements, 2 runs!)
+  off4 = add off3 21846
+  for i ulong 5000
+    put raw_vals add off4 i uint add 100 i
+  end
+  for i ulong 10000
+    put raw_vals add add off4 5000 i uint add 10000 i
+  end
+  build_bitmap_from_raw 4 off4 15000
+  if ne get c_type ulong get bm_off 4 TYPE_RUN
+    puts_out msg_st_fail
+    flush_out
+    ret 7
+  end
+
+  note Run & Bitset(even): [100..5099] has 2500 evens, [10000..19999] has 5000 evens -> 7500!
+  if ne roaring_and_cardinality 4 2 7500
+    puts_out msg_st_fail
+    flush_out
+    ret 8
+  end
+  if ne roaring_and_card_materialized 4 2 7500
+    puts_out msg_st_fail
+    flush_out
+    ret 9
+  end
+  if ne roaring_or_card_materialized 4 2 sub add ulong 15000 32768 7500
+    puts_out msg_st_fail
+    flush_out
+    ret 10
+  end
+
+  note Run & Array(0,2..1998): evens in [100..1998] -> 950!
+  if ne roaring_and_cardinality 4 0 950
+    puts_out msg_st_fail
+    flush_out
+    ret 11
+  end
+  if ne roaring_and_card_materialized 4 0 950
+    puts_out msg_st_fail
+    flush_out
+    ret 12
+  end
+
+  note Array & Bitset(mult-of-3): mult of 6 in 0..1998 -> 334!
+  if ne roaring_and_cardinality 0 3 334
+    puts_out msg_st_fail
+    flush_out
+    ret 13
+  end
+  if ne roaring_and_card_materialized 0 3 334
+    puts_out msg_st_fail
+    flush_out
+    ret 14
+  end
+
+  note Contains tests across Array, Bitset, Run
+  if or ne roaring_contains 0 1998 1 ne roaring_contains 0 1999 0
+    puts_out msg_st_fail
+    flush_out
+    ret 15
+  end
+  if or ne roaring_contains 2 65534 1 ne roaring_contains 2 65535 0
+    puts_out msg_st_fail
+    flush_out
+    ret 16
+  end
+  if or ne roaring_contains 4 100 1 or ne roaring_contains 4 99 0 or ne roaring_contains 4 19999 1 ne roaring_contains 4 20000 0
+    puts_out msg_st_fail
+    flush_out
+    ret 17
+  end
+  checks = add checks 11
+
+  puts_out msg_st_pass
+  put_u64 checks
+  puts_out msg_nl
+  flush_out
+  ret 0
+end
+
+text ds_census "census1881"
+text ds_weather "weather_sept_85"
+text lbl_ds "DATASET "
+text lbl_nb " nb="
+text lbl_or "  or_successive    us="
+text lbl_and "  and_successive   us="
+text lbl_andc "  and_cardinality  us="
+text lbl_cont "  contains         us="
+text lbl_sink " sink="
+text lbl_load_err "DATASET LOAD ERROR\n"
+
+fn bench_dataset ds view uchar * to int
+  nb = load_dataset ds
+  if lt nb 2
+    puts_out lbl_load_err
+    flush_out
+    ret 1
+  end
+  build_contains_queries nb
+
+  puts_out lbl_ds
+  puts_out ds
+  puts_out lbl_nb
+  put_u64 nb
+  puts_out msg_nl
+
+  best_or = U64_MAX
+  sink_or = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    lim = sub nb 1
+    for i ulong lim bound 512
+      s = add s roaring_or_card_materialized i add i 1
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_or
+      best_or = dt
+    end
+    sink_or = add sink_or s
+  end
+
+  best_and = U64_MAX
+  sink_and = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    lim = sub nb 1
+    for i ulong lim bound 512
+      s = add s roaring_and_card_materialized i add i 1
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_and
+      best_and = dt
+    end
+    sink_and = add sink_and s
+  end
+
+  best_andc = U64_MAX
+  sink_andc = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    lim = sub nb 1
+    for i ulong lim bound 512
+      s = add s roaring_and_cardinality i add i 1
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_andc
+      best_andc = dt
+    end
+    sink_andc = add sink_andc s
+  end
+
+  if ne sink_and sink_andc
+    puts_out lbl_load_err
+    flush_out
+    ret 2
+  end
+
+  best_cont = U64_MAX
+  sink_cont = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for i ulong nb bound 512
+      qbase = mul i QUERIES_PER_BM
+      for k ulong QUERIES_PER_BM bound 2001
+        s = add s roaring_contains i ulong get qbuf add qbase k
+      end
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_cont
+      best_cont = dt
+    end
+    sink_cont = add sink_cont s
+  end
+
+  puts_out lbl_or
+  put_u64 div best_or 1000
+  puts_out lbl_sink
+  put_u64 sink_or
+  puts_out msg_nl
+
+  puts_out lbl_and
+  put_u64 div best_and 1000
+  puts_out lbl_sink
+  put_u64 sink_and
+  puts_out msg_nl
+
+  puts_out lbl_andc
+  put_u64 div best_andc 1000
+  puts_out lbl_sink
+  put_u64 sink_andc
+  puts_out msg_nl
+
+  puts_out lbl_cont
+  put_u64 div best_cont 1000
+  puts_out lbl_sink
+  put_u64 sink_cont
+  puts_out msg_nl
+  flush_out
+  ret 0
+end
+
+fn main to int
+  if has_selftest
+    ret run_selftest
+  end
+  put rng_st 0 ulong 88172645463325252
+  init_root_dir
+  rc = bench_dataset ds_census
+  if ne rc 0
+    ret rc
+  end
+  rc2 = bench_dataset ds_weather
+  if ne rc2 0
+    ret rc2
+  end
+  ret 0
+end

@@ -1,0 +1,740 @@
+om2
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 high-throughput RFC 4648 Base64 encoder & strict decoder.
+note Zero-branch main encode/decode loops with 4x shifted decode lookup tables.
+
+global g_bin uchar 262144
+global g_b64 uchar 360448
+global g_dec uchar 262144
+global enc_pair ushort 4096
+global dec_all uint 1024
+
+global enc_lut uchar 64
+global g_arg uchar 256
+global g_out uchar 512
+global g_outpos ulong 1
+global g_err ulong 1
+
+text b64_alpha "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+text hex_chars "0123456789abcdef"
+text flag_st "--selftest"
+
+note ============ Output helpers ============
+fn out_byte c uchar to void
+p = get g_outpos 0
+if lt p 512
+  put g_out p c
+  put g_outpos 0 add p 1
+end
+end
+
+fn out_flush to void
+p = get g_outpos 0
+if gt p 0
+  w = write 1 g_out 0 p
+  put g_outpos 0 0
+end
+end
+
+fn out_str s view uchar * to void
+n = len s
+i = ulong 0
+while lt i n bound 512
+  out_byte get s i
+  i = add i 1
+end
+end
+
+fn out_u64 v ulong to void
+buf = new uchar 24 0
+if eq v 0
+  out_byte uchar 48
+  ret
+end
+n = ulong 0
+x = v
+while gt x 0 bound 24
+  q = div x 10
+  r = sub x mul q 10
+  put buf n uchar add 48 r
+  n = add n 1
+  x = q
+end
+while gt n 0 bound 24
+  n = sub n 1
+  out_byte get buf n
+end
+end
+
+fn out_hex64 v ulong to void
+out_byte uchar 48
+out_byte uchar 120
+i = ulong 0
+while lt i 16 bound 16
+  sh = sub 60 mul i 4
+  nib = and shr v sh 15
+  out_byte get hex_chars nib
+  i = add i 1
+end
+end
+
+fn out_fixed2 num ulong den ulong to void
+if eq den 0
+  out_u64 0
+  ret
+end
+scaled = div mul num 100 den
+whole = div scaled 100
+frac = sub scaled mul whole 100
+out_u64 whole
+out_byte uchar 46
+if lt frac 10
+  out_byte uchar 48
+end
+out_u64 frac
+end
+
+note ============ Table initialization ============
+fn init_tables to void
+i = ulong 0
+while lt i 1024 bound 1024
+  put dec_all i uint 0x80000000
+  i = add i 1
+end
+k = ulong 0
+while lt k 64 bound 64
+  ch = get b64_alpha k
+  put enc_lut k ch
+  c = ulong ch
+  put dec_all c uint shl k 18
+  put dec_all add c 256 uint shl k 12
+  put dec_all add c 512 uint shl k 6
+  put dec_all add c 768 uint k
+  k = add k 1
+end
+a = ulong 0
+while lt a 64 bound 64
+  ca = ulong get enc_lut a
+  b = ulong 0
+  while lt b 64 bound 64
+    cb = ulong get enc_lut b
+    put enc_pair or shl a 6 b ushort or ca shl cb 8
+    b = add b 1
+  end
+  a = add a 1
+end
+end
+
+note ============ FNV-1a 64-bit checksum ============
+fn fnv_bin n ulong to ulong
+if gt n 262144
+  ret 0
+end
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n bound 262144
+  h = mul xor h ulong get g_bin i p
+  i = add i 1
+end
+ret h
+end
+
+fn fnv_b64 n ulong to ulong
+if gt n 360448
+  ret 0
+end
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n bound 360448
+  h = mul xor h ulong get g_b64 i p
+  i = add i 1
+end
+ret h
+end
+
+fn fnv_dec n ulong to ulong
+if gt n 262144
+  ret 0
+end
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n bound 262144
+  h = mul xor h ulong get g_dec i p
+  i = add i 1
+end
+ret h
+end
+
+note ============ High-throughput Base64 Encoder (12-bit pair LUT, g_bin[0..n-1] -> g_b64) ============
+fn b64_encode n ulong to ulong
+if gt n 262144
+  ret 0
+end
+i = ulong 0
+j = ulong 0
+m4095 = ulong 4095
+m255 = ulong 255
+m63 = ulong 63
+if ge n 6
+  lim6 = sub n 5
+  while lt i lim6 bound 262144
+    b0 = ulong get g_bin i
+    b1 = ulong get g_bin add i 1
+    b2 = ulong get g_bin add i 2
+    p0 = ulong get enc_pair or shl b0 4 shr b1 4
+    p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+    put g_b64 j uchar and p0 m255
+    put g_b64 add j 1 uchar shr p0 8
+    put g_b64 add j 2 uchar and p1 m255
+    put g_b64 add j 3 uchar shr p1 8
+    b0 = ulong get g_bin add i 3
+    b1 = ulong get g_bin add i 4
+    b2 = ulong get g_bin add i 5
+    p0 = ulong get enc_pair or shl b0 4 shr b1 4
+    p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+    put g_b64 add j 4 uchar and p0 m255
+    put g_b64 add j 5 uchar shr p0 8
+    put g_b64 add j 6 uchar and p1 m255
+    put g_b64 add j 7 uchar shr p1 8
+    i = add i 6
+    j = add j 8
+  end
+end
+if ge sub n i 3
+  b0 = ulong get g_bin i
+  b1 = ulong get g_bin add i 1
+  b2 = ulong get g_bin add i 2
+  p0 = ulong get enc_pair or shl b0 4 shr b1 4
+  p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+  put g_b64 j uchar and p0 m255
+  put g_b64 add j 1 uchar shr p0 8
+  put g_b64 add j 2 uchar and p1 m255
+  put g_b64 add j 3 uchar shr p1 8
+  i = add i 3
+  j = add j 4
+end
+rmn = sub n i
+if eq rmn 1
+  b0 = ulong get g_bin i
+  put g_b64 j get enc_lut shr b0 2
+  put g_b64 add j 1 get enc_lut and shl b0 4 m63
+  put g_b64 add j 2 uchar 61
+  put g_b64 add j 3 uchar 61
+  j = add j 4
+else
+  if eq rmn 2
+    b0 = ulong get g_bin i
+    b1 = ulong get g_bin add i 1
+    v = or shl b0 8 b1
+    put g_b64 j get enc_lut shr v 10
+    put g_b64 add j 1 get enc_lut and shr v 4 m63
+    put g_b64 add j 2 get enc_lut and shl v 2 m63
+    put g_b64 add j 3 uchar 61
+    j = add j 4
+  end
+end
+ret j
+end
+
+note ============ High-throughput Strict RFC 4648 Base64 Decoder (2x unrolled, pinned dec_all) ============
+note Returns decoded length; sets g_err[0] = 0 on valid input, 1 on any RFC 4648 error.
+fn b64_decode n ulong to ulong
+if eq n 0
+  put g_err 0 0
+  ret 0
+end
+if or ne and n 3 0 gt n 360448
+  put g_err 0 1
+  ret 0
+end
+err = uint 0
+i = ulong 0
+j = ulong 0
+m255 = uint 255
+lim = sub n 4
+if ge lim 8
+  lim8 = sub lim 4
+  while lt i lim8 bound 360448
+    w = get dec_all ulong get g_b64 i
+    w = or w get dec_all add 256 ulong get g_b64 add i 1
+    w = or w get dec_all add 512 ulong get g_b64 add i 2
+    w = or w get dec_all add 768 ulong get g_b64 add i 3
+    err = or err w
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    put g_dec add j 2 uchar and w m255
+    w2 = get dec_all ulong get g_b64 add i 4
+    w2 = or w2 get dec_all add 256 ulong get g_b64 add i 5
+    w2 = or w2 get dec_all add 512 ulong get g_b64 add i 6
+    w2 = or w2 get dec_all add 768 ulong get g_b64 add i 7
+    err = or err w2
+    put g_dec add j 3 uchar and shr w2 16 m255
+    put g_dec add j 4 uchar and shr w2 8 m255
+    put g_dec add j 5 uchar and w2 m255
+    i = add i 8
+    j = add j 6
+  end
+end
+while lt i lim bound 360448
+  w = get dec_all ulong get g_b64 i
+  w = or w get dec_all add 256 ulong get g_b64 add i 1
+  w = or w get dec_all add 512 ulong get g_b64 add i 2
+  w = or w get dec_all add 768 ulong get g_b64 add i 3
+  err = or err w
+  put g_dec j uchar and shr w 16 m255
+  put g_dec add j 1 uchar and shr w 8 m255
+  put g_dec add j 2 uchar and w m255
+  i = add i 4
+  j = add j 3
+end
+
+note Strict final 4-char quantum with canonical padding check
+c0 = ulong get g_b64 i
+c1 = ulong get g_b64 add i 1
+c2 = ulong get g_b64 add i 2
+c3 = ulong get g_b64 add i 3
+v0 = get dec_all c0
+v1 = get dec_all add 256 c1
+err = or err or v0 v1
+if eq c3 61
+  if eq c2 61
+    if ne and v1 uint 0xf000 uint 0
+      err = or err uint 0x80000000
+    end
+    w = or v0 v1
+    put g_dec j uchar and shr w 16 m255
+    j = add j 1
+  else
+    v2 = get dec_all add 512 c2
+    err = or err v2
+    if ne and v2 uint 0xc0 uint 0
+      err = or err uint 0x80000000
+    end
+    w = or or v0 v1 v2
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    j = add j 2
+  end
+else
+  if eq c2 61
+    err = or err uint 0x80000000
+  else
+    v2 = get dec_all add 512 c2
+    v3 = get dec_all add 768 c3
+    w = or or v0 v1 or v2 v3
+    err = or err w
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    put g_dec add j 2 uchar and w m255
+    j = add j 3
+  end
+end
+
+if ne and err uint 0x80000000 uint 0
+  put g_err 0 1
+  ret 0
+end
+put g_err 0 0
+ret j
+end
+
+note ============ Fill g_bin with deterministic xorshift64 (matches simdutf_bench.cpp) ============
+fn fill_xorshift n ulong to void
+if gt n 262144
+  ret
+end
+x = ulong 0x9e3779b97f4a7c15
+i = ulong 0
+while lt i n bound 262144
+  x = xor x shl x 13
+  x = xor x shr x 7
+  x = xor x shl x 17
+  put g_bin i uchar and x 255
+  i = add i 1
+end
+end
+
+note ============ Self-test harness ============
+fn st_vec plain view uchar * expect view uchar * to ulong
+np = len plain
+ne_ = len expect
+i = ulong 0
+while lt i np bound 256
+  put g_bin i get plain i
+  i = add i 1
+end
+bl = b64_encode np
+if ne bl ne_
+  ret 0
+end
+i = ulong 0
+while lt i bl bound 256
+  if ne get g_b64 i get expect i
+    ret 0
+  end
+  i = add i 1
+end
+dl = b64_decode bl
+if or ne get g_err 0 0 ne dl np
+  ret 0
+end
+i = ulong 0
+while lt i np bound 256
+  if ne get g_dec i get plain i
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+fn st_bad s view uchar * to ulong
+n = len s
+i = ulong 0
+while lt i n bound 256
+  put g_b64 i get s i
+  i = add i 1
+end
+dl = b64_decode n
+if ne get g_err 0 0
+  ret 1
+end
+ret 0
+end
+
+text rfc0_p ""
+text rfc0_e ""
+text rfc1_p "f"
+text rfc1_e "Zg=="
+text rfc2_p "fo"
+text rfc2_e "Zm8="
+text rfc3_p "foo"
+text rfc3_e "Zm9v"
+text rfc4_p "foob"
+text rfc4_e "Zm9vYg=="
+text rfc5_p "fooba"
+text rfc5_e "Zm9vYmE="
+text rfc6_p "foobar"
+text rfc6_e "Zm9vYmFy"
+
+text bad1 "A"
+text bad2 "AB"
+text bad3 "ABC"
+text bad4 "ABCDE"
+text bad5 "AB!D"
+text bad6 "AB D"
+text bad7 "=AAA"
+text bad8 "A=AA"
+text bad9 "AA=A"
+text bad10 "AB=="
+text bad11 "AAB="
+text bad12 "===="
+
+text m_st_pass "SELFTEST PASS "
+text m_st_fail "SELFTEST FAIL "
+text m_slash "/"
+
+fn run_selftest to int
+pass = ulong 0
+total = ulong 0
+
+total = add total 1
+pass = add pass st_vec rfc0_p rfc0_e
+total = add total 1
+pass = add pass st_vec rfc1_p rfc1_e
+total = add total 1
+pass = add pass st_vec rfc2_p rfc2_e
+total = add total 1
+pass = add pass st_vec rfc3_p rfc3_e
+total = add total 1
+pass = add pass st_vec rfc4_p rfc4_e
+total = add total 1
+pass = add pass st_vec rfc5_p rfc5_e
+total = add total 1
+pass = add pass st_vec rfc6_p rfc6_e
+
+note All 256 byte values round-trip
+total = add total 1
+i = ulong 0
+while lt i 256 bound 256
+  put g_bin i uchar i
+  i = add i 1
+end
+bl = b64_encode 256
+dl = b64_decode bl
+ok256 = ulong 1
+if or ne get g_err 0 0 ne dl 256
+  ok256 = ulong 0
+else
+  i = ulong 0
+  while lt i 256 bound 256
+    if ne get g_dec i uchar i
+      ok256 = ulong 0
+    end
+    i = add i 1
+  end
+end
+pass = add pass ok256
+
+note Round-trip sweep lengths 0..128 (matches basic_benchmark.c small/unaligned sweep)
+total = add total 1
+oksw = ulong 1
+fill_xorshift 256
+ln = ulong 0
+while le ln 128 bound 130
+  bl2 = b64_encode ln
+  dl2 = b64_decode bl2
+  if or ne get g_err 0 0 ne dl2 ln
+    oksw = ulong 0
+  else
+    k = ulong 0
+    while lt k ln bound 130
+      if ne get g_dec k get g_bin k
+        oksw = ulong 0
+      end
+      k = add k 1
+    end
+  end
+  ln = add ln 1
+end
+pass = add pass oksw
+
+note 32 KiB xorshift64 bit-exact parity against C++ simdutf reference
+total = add total 1
+fill_xorshift 32768
+bl32 = b64_encode 32768
+dl32 = b64_decode bl32
+if and eq bl32 43692 and eq dl32 32768 and eq get g_err 0 0 and eq fnv_b64 bl32 ulong 0xdc1e97e76a5972fc eq fnv_dec dl32 ulong 0xe35829061d5e46ab
+  pass = add pass 1
+end
+
+note High-bit invalid byte (0x80 and 0xff) rejection
+total = add total 1
+put g_b64 0 uchar 65
+put g_b64 1 uchar 66
+put g_b64 2 uchar 128
+put g_b64 3 uchar 68
+dummy = b64_decode 4
+if ne get g_err 0 0
+  pass = add pass 1
+end
+
+note 12 strict invalid-input tests
+total = add total 1
+pass = add pass st_bad bad1
+total = add total 1
+pass = add pass st_bad bad2
+total = add total 1
+pass = add pass st_bad bad3
+total = add total 1
+pass = add pass st_bad bad4
+total = add total 1
+pass = add pass st_bad bad5
+total = add total 1
+pass = add pass st_bad bad6
+total = add total 1
+pass = add pass st_bad bad7
+total = add total 1
+pass = add pass st_bad bad8
+total = add total 1
+pass = add pass st_bad bad9
+total = add total 1
+pass = add pass st_bad bad10
+total = add total 1
+pass = add pass st_bad bad11
+total = add total 1
+pass = add pass st_bad bad12
+
+if eq pass total
+  out_str m_st_pass
+else
+  out_str m_st_fail
+end
+out_u64 pass
+out_str m_slash
+out_u64 total
+out_byte uchar 10
+out_flush
+if eq pass total
+  ret 0
+end
+ret 1
+end
+
+fn str_eq_arg s view uchar * n ulong to ulong
+if ne n len s
+  ret 0
+end
+i = ulong 0
+while lt i n bound 256
+  if ne get g_arg i get s i
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+text m_enc32 "fastbase64/encode_32k "
+text m_dec32 "fastbase64/decode_32k "
+text m_enc256 "fastbase64/encode_256k "
+text m_dec256 "fastbase64/decode_256k "
+text m_gbs " GB/s  best_ns="
+text m_fnv " fnv="
+text m_err "ERROR: decode failed\n"
+
+fn main to int
+init_tables
+
+argc = argcnt
+if gt argc 1
+  r = argread 1 g_arg 0 256
+  if gt r 0
+    if ne str_eq_arg flag_st ulong r 0
+      ret run_selftest
+    end
+  end
+end
+
+note Benchmark 1: 32 KiB (matches simdutf_bench.cpp: 3051 iters ~= 100 MB per rep, best of 3)
+fill_xorshift 32768
+b64_len32 = b64_encode 32768
+dec_len32 = b64_decode b64_len32
+if or ne get g_err 0 0 ne dec_len32 32768
+  out_str m_err
+  out_flush
+  ret 2
+end
+b64_fnv32 = fnv_b64 b64_len32
+dec_fnv32 = fnv_dec dec_len32
+
+sink = ulong 0
+w = ulong 0
+while lt w 20 bound 20
+  sink = add sink b64_encode 32768
+  sink = add sink b64_decode b64_len32
+  w = add w 1
+end
+
+best_enc32 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 3051 bound 3051
+    sink = add sink b64_encode 32768
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_enc32
+    best_enc32 = dt
+  end
+  tr = add tr 1
+end
+
+best_dec32 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 3051 bound 3051
+    sink = add sink b64_decode b64_len32
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_dec32
+    best_dec32 = dt
+  end
+  tr = add tr 1
+end
+
+out_str m_enc32
+out_fixed2 mul ulong 32768 ulong 3051 best_enc32
+out_str m_gbs
+out_u64 div best_enc32 3051
+out_str m_fnv
+out_hex64 b64_fnv32
+out_byte uchar 10
+
+out_str m_dec32
+out_fixed2 mul b64_len32 ulong 3051 best_dec32
+out_str m_gbs
+out_u64 div best_dec32 3051
+out_str m_fnv
+out_hex64 dec_fnv32
+out_byte uchar 10
+
+note Benchmark 2: 256 KiB (matches large image payloads in basic_benchmark.c)
+fill_xorshift 262144
+b64_len256 = b64_encode 262144
+dec_len256 = b64_decode b64_len256
+if or ne get g_err 0 0 ne dec_len256 262144
+  out_str m_err
+  out_flush
+  ret 2
+end
+b64_fnv256 = fnv_b64 b64_len256
+dec_fnv256 = fnv_dec dec_len256
+
+best_enc256 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 381 bound 381
+    sink = add sink b64_encode 262144
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_enc256
+    best_enc256 = dt
+  end
+  tr = add tr 1
+end
+
+best_dec256 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 381 bound 381
+    sink = add sink b64_decode b64_len256
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_dec256
+    best_dec256 = dt
+  end
+  tr = add tr 1
+end
+
+out_str m_enc256
+out_fixed2 mul ulong 262144 ulong 381 best_enc256
+out_str m_gbs
+out_u64 div best_enc256 381
+out_str m_fnv
+out_hex64 b64_fnv256
+out_byte uchar 10
+
+out_str m_dec256
+out_fixed2 mul b64_len256 ulong 381 best_dec256
+out_str m_gbs
+out_u64 div best_dec256 381
+out_str m_fnv
+out_hex64 dec_fnv256
+out_byte uchar 10
+out_flush
+
+if eq sink 42
+  ret 99
+end
+ret 0
+end

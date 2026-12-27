@@ -1,0 +1,5 @@
+track	host	scope	status	compiler	sha256	detail
+bare_metal_compiler_verify	iMac18,3 Intel Core i5-7500	PHYSICAL_AIENUX	PASS	omc-2.1.0-core-x86_64	f640c4c9550a615007ab0864a11215c4964a9e51a2937a11444cff8cea6c4826	hello_compile_rc=0 hello_run_rc=0 hello_out_sha256=853ff937... neg_ctrl_rc=3 receipt_sha256=129a66f8...
+linux_self_build	iMac18,3 Intel Core i5-7500	PHYSICAL_X86_64	BLOCKED_OPERATOR	gcc/ftlc/omc	none	ssh imac (192.168.1.196) No route to host; iMac booted in bare-metal Aienux ANB1 NetBoot
+linux_core8_c_cpp	iMac18,3 Intel Core i5-7500	PHYSICAL_X86_64	BLOCKED_OPERATOR	gcc/ftlc	none	ssh imac (192.168.1.196) No route to host; iMac booted in bare-metal Aienux ANB1 NetBoot
+linux_track_a_b	iMac18,3 Intel Core i5-7500	PHYSICAL_X86_64	BLOCKED_OPERATOR	omc/ftlc/gcc	none	ssh imac (192.168.1.196) No route to host; iMac booted in bare-metal Aienux ANB1 NetBoot

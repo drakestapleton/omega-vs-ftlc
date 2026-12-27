@@ -1,0 +1,17 @@
+#type	hbar
+#eyebrow	PHYSICAL DGX SPARK AARCH64 (CORTEX-X925)
+#title	Runtime Speed Relative to GCC -O3 Across Core 8 Workloads
+#subtitle	Higher is faster. 1.00x = GCC 13.3 (-O3 -march=native NEON). FTLC fails 4/8 unpatched due to missing arm_neon.h.
+#unit	Speed relative to GCC -O3 (x)
+#footnote	Sources: results/spark-a64/{baseline_c_cpp,track_b_core_c,track_b_text_simd}.tsv | fastmod normalized by speedup over hw mod/rem | Verified 2026-12-27
+#ref	1.00	GCC -O3 (1.00x)
+#series	Omega 2.1.0 (Track B)	#3987e5	FTLC v0.4.28 (unpatched)	#d95926
+CRoaring (census1881 or)	1.55	1.55x (171 us)	1.55	1.55x (170 us)
+CRoaring (weather and_card)	0.58	0.58x (6.25 ms)	0.59	0.59x (6.17 ms)
+fastmod (vs hw rem/mod)	0.99	0.99x (3.95x vs hw)	0.37	0.37x (1.50x vs hw)
+xor_filter (bf8 build)	0.80	0.80x (42.6 ns/key)	1.29	1.29x (26.4 ns/key)
+fastbase64 (encode 32K)	0.38	0.38x (2.97 GB/s)	0.55	0.55x (4.26 GB/s)
+streamvbyte (log dec)	0.08	0.08x (2.67 GB/s; 11.3 small)	NA	FAIL_BUILD (no arm_neon.h)
+fast_float (canada.txt)	0.35	0.35x (798 MB/s, 0-ULP)	NA	FAIL_BUILD (no arm_neon.h)
+simdutf (utf8->utf16le)	0.37	0.37x (2.08 GB/s)	NA	FAIL_BUILD (0.38x w/ -DARM64=0)
+simdjson (twitter extract)	0.26	0.26x (1.80 GB/s)	NA	FAIL_BUILD (no arm_neon.h)

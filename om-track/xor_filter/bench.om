@@ -1,0 +1,1001 @@
+om2 release
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 implementation of Lemire Binary Fuse 8-bit & Xor8 filters
+note Matches xor_singleheader/include/{binaryfusefilter.h,xorfilter.h} bit-for-bit.
+note Targets both a64linux and x86linux with zero hardcoded target directive.
+
+const N_DEFAULT ulong 1000000
+const N_MAX ulong 10000000
+const CAP_MAX ulong 12300036
+const REPS ulong 5
+const U32_MASK ulong 4294967295
+const U64_MAX ulong 18446744073709551615
+
+note Static BSS buffers (demand-paged by Linux: 1M keys uses ~35 MB RSS, 10M keys fits under 350 MB)
+global keys ulong 10000000
+global rev_ord ulong 10000008
+global t2hash ulong 12300036
+global alone uint 12300036
+global t2count uchar 12300036
+global rev_h uchar 10000008
+global fps uchar 12300036
+global start_pos uint 65536
+
+note Filter metadata in globals (avoids register pressure in inner loops)
+global bf_seed ulong 1
+global bf_size ulong 1
+global bf_seglen ulong 1
+global bf_segmask ulong 1
+global bf_segcnt ulong 1
+global bf_segcntlen ulong 1
+global bf_arrlen ulong 1
+
+global x8_seed ulong 1
+global x8_blklen ulong 1
+global x8_arrlen ulong 1
+
+global outbuf uchar 4096
+global outpos ulong 1
+global argbuf uchar 256
+
+fn flush_out to void
+  n = get outpos 0
+  if gt n 0
+    k = write 1 outbuf 0 n
+    put outpos 0 0
+  end
+end
+
+fn putc_out c uchar to void
+  p = get outpos 0
+  if ge p 4096
+    flush_out
+    p = ulong 0
+  end
+  put outbuf p c
+  put outpos 0 add p 1
+end
+
+fn puts_out s view uchar * to void
+  n = len s
+  for i ulong n bound 4096
+    putc_out get s i
+  end
+end
+
+fn put_u64 v ulong to void
+  tmp = new uchar 24 0
+  if eq v 0
+    putc_out uchar 48
+    ret
+  end
+  k = ulong 0
+  x = v
+  while gt x 0 bound 24
+    q = div x 10
+    r = sub x mul q 10
+    put tmp k uchar add r 48
+    k = add k 1
+    x = q
+  end
+  while gt k 0 bound 24
+    k = sub k 1
+    putc_out get tmp k
+  end
+end
+
+fn arg_eq idx ulong s view uchar * to bool
+  n = argread idx argbuf 0 256
+  if ne n long len s
+    ret false
+  end
+  m = len s
+  for i ulong m bound 256
+    if ne get argbuf i get s i
+      ret false
+    end
+  end
+  ret true
+end
+
+text flag_st "--selftest"
+text flag_10m "--10m"
+
+fn has_flag s view uchar * to bool
+  ac = argcnt
+  if le ac 1
+    ret false
+  end
+  for i ulong 16
+    if ge long i ac
+      break
+    end
+    if ge i 1
+      if arg_eq i s
+        ret true
+      end
+    end
+  end
+  ret false
+end
+
+note ---- Exact hash, RNG, and 128-bit mulhi helpers matching binaryfusefilter.h / xorfilter.h ----
+fn murmur64 h ulong to ulong inline
+  x = xor h shr h 33
+  x = mul x ulong 0xff51afd7ed558ccd
+  x = xor x shr x 33
+  x = mul x ulong 0xc4ceb9fe1a85ec53
+  ret xor x shr x 33
+end
+
+fn splitmix64_val s ulong to ulong inline
+  z = mul xor s shr s 30 ulong 0xbf58476d1ce4e5b9
+  z = mul xor z shr z 27 ulong 0x94d049bb133111eb
+  ret xor z shr z 31
+end
+
+note Exact ((u128)h * (u32)n) >> 64 in 2 multiplies (valid since n < 2^32)
+fn mulhi_u64_u32 h ulong n ulong to ulong inline
+  lo = and h U32_MASK
+  hi = shr h 32
+  ret shr add mul hi n shr mul lo n 32 32
+end
+
+fn bf_fp h ulong to uchar inline
+  ret uchar and xor h shr h 32 255
+end
+
+note Accurate natural logarithm ln(x) for x > 0 (IEEE-754 exponent + atanh series)
+fn ln_f64 x f64 to f64
+  bits = bitcast ulong x
+  exp_raw = sub and shr bits 52 2047 1023
+  mant_bits = or and bits ulong 0x000fffffffffffff ulong 0x3ff0000000000000
+  m = bitcast f64 mant_bits
+  if gt m 1.4142135623730951f64
+    m = mul m 0.5f64
+    exp_raw = add exp_raw 1
+  end
+  t = div sub m 1.0f64 add m 1.0f64
+  t2 = mul t t
+  note 2 * t * (1 + t^2/3 + t^4/5 + t^6/7 + t^8/9 + t^10/11 + t^12/13)
+  acc = 0.07692307692307693f64
+  acc = add 0.09090909090909091f64 mul acc t2
+  acc = add 0.1111111111111111f64 mul acc t2
+  acc = add 0.14285714285714285f64 mul acc t2
+  acc = add 0.2f64 mul acc t2
+  acc = add 0.3333333333333333f64 mul acc t2
+  acc = add 1.0f64 mul acc t2
+  res = mul mul 2.0f64 t acc
+  ret add res mul f64 long exp_raw 0.6931471805599453f64
+end
+
+note ---- Binary Fuse 8-bit sizing (exact match to binary_fuse8_allocate) ----
+fn bf8_allocate size ulong to void
+  put bf_size 0 size
+  seglen = ulong 4
+  if gt size 0
+    lg = add div ln_f64 f64 size 1.2029723037069802f64 2.25f64
+    if lt lg 0.0f64
+      seglen = ulong 1
+    else
+      sh = ulong lg
+      if gt sh 18
+        sh = ulong 18
+      end
+      seglen = shl ulong 1 sh
+    end
+  end
+  if gt seglen 262144
+    seglen = ulong 262144
+  end
+  cap = ulong 0
+  if gt size 1
+    sf = add 0.875f64 div mul 0.25f64 13.815510557964274f64 ln_f64 f64 size
+    if lt sf 1.125f64
+      sf = 1.125f64
+    end
+    cap = ulong add mul f64 size sf 0.5f64
+  end
+  while and gt seglen 256 lt div sub add cap seglen 1 seglen 34 bound 20
+    seglen = shr seglen 1
+  end
+  segmask = sub seglen 1
+  raw_cnt = div sub add cap seglen 1 seglen
+  init_sc = ulong 0
+  if gt raw_cnt 2
+    init_sc = sub raw_cnt 2
+  end
+  arrlen = mul add init_sc 2 seglen
+  sc = div sub add arrlen seglen 1 seglen
+  if le sc 2
+    sc = ulong 1
+  else
+    sc = sub sc 2
+  end
+  arrlen = mul add sc 2 seglen
+  put bf_seglen 0 seglen
+  put bf_segmask 0 segmask
+  put bf_segcnt 0 sc
+  put bf_segcntlen 0 mul sc seglen
+  put bf_arrlen 0 arrlen
+end
+
+fn zero_bf_work size ulong cap ulong to void
+  for i ulong size bound 10000008
+    put rev_ord i 0
+  end
+  for i ulong cap bound 12300036
+    put t2count i uchar 0
+    put t2hash i 0
+  end
+end
+
+fn bf8_clear_fps cap ulong to void
+  for i ulong cap bound 12300036
+    put fps i uchar 0
+  end
+end
+
+note ---- Binary Fuse 8-bit populate (exact algorithm, 1 mulhi per key instead of 3!) ----
+fn bf8_populate size ulong to bool
+  if ne size get bf_size 0
+    ret false
+  end
+  cap = get bf_arrlen 0
+  seglen = get bf_seglen 0
+  segmask = get bf_segmask 0
+  segcnt = get bf_segcnt 0
+  scl = get bf_segcntlen 0
+
+  rng = ulong 0x726b2b9d438b9d4d
+  rng = add rng ulong 0x9e3779b97f4a7c15
+  seed = splitmix64_val rng
+  put bf_seed 0 seed
+
+  bb = ulong 1
+  while lt shl ulong 1 bb segcnt bound 32
+    bb = add bb 1
+  end
+  blk = shl ulong 1 bb
+  maskblk = sub blk 1
+  rsh_blk = sub 64 bb
+
+  zero_bf_work size cap
+  put rev_ord size 1
+
+  stacksize = ulong 0
+  ok = false
+
+  for attempt ulong 100
+    for i ulong blk bound 65536
+      put start_pos i uint shr mul i size bb
+    end
+    note Bucket keys by high bits into rev_ord (inlined murmur64)
+    for i ulong size bound 10000008
+      h = add get keys i seed
+      h = xor h shr h 33
+      h = mul h ulong 0xff51afd7ed558ccd
+      h = xor h shr h 33
+      h = mul h ulong 0xc4ceb9fe1a85ec53
+      h = xor h shr h 33
+      si = shr h rsh_blk
+      while ne get rev_ord ulong get start_pos si 0 bound 65536
+        si = and add si 1 maskblk
+      end
+      pos = ulong get start_pos si
+      put rev_ord pos h
+      put start_pos si uint add pos 1
+    end
+
+    note Insert hashes into t2count / t2hash (inlined mulhi, 1 per key!)
+    err = ulong 0
+    dups = ulong 0
+    for i ulong size bound 10000008
+      h = get rev_ord i
+      h0 = shr add mul shr h 32 scl shr mul and h U32_MASK scl 32 32
+      h1 = xor add h0 seglen and shr h 18 segmask
+      h2 = xor add add h0 seglen seglen and h segmask
+
+      c0 = add ulong get t2count h0 4
+      put t2count h0 uchar and c0 255
+      xh0 = xor get t2hash h0 h
+      put t2hash h0 xh0
+
+      c1 = xor add ulong get t2count h1 4 1
+      put t2count h1 uchar and c1 255
+      xh1 = xor get t2hash h1 h
+      put t2hash h1 xh1
+
+      c2 = xor add ulong get t2count h2 4 2
+      put t2count h2 uchar and c2 255
+      xh2 = xor get t2hash h2 h
+      put t2hash h2 xh2
+
+      if eq and and xh0 xh1 xh2 0
+        is_dup = or or and eq xh0 0 eq and c0 255 8 and eq xh1 0 eq and c1 255 8 and eq xh2 0 eq and c2 255 8
+        if is_dup
+          dups = add dups 1
+          put t2count h0 uchar and sub c0 4 255
+          put t2hash h0 xor xh0 h
+          put t2count h1 uchar and xor sub c1 4 1 255
+          put t2hash h1 xor xh1 h
+          put t2count h2 uchar and xor sub c2 4 2 255
+          put t2hash h2 xor xh2 h
+          continue
+        end
+      end
+      if or lt and c0 255 4 or lt and c1 255 4 lt and c2 255 4
+        err = ulong 1
+      end
+    end
+
+    if ne err 0
+      zero_bf_work size cap
+      rng = add rng ulong 0x9e3779b97f4a7c15
+      seed = splitmix64_val rng
+      put bf_seed 0 seed
+      continue
+    end
+
+    note Collect degree-1 vertices into alone queue
+    qsz = ulong 0
+    for i ulong cap bound 12300036
+      put alone qsz uint i
+      if eq shr ulong get t2count i 2 1
+        qsz = add qsz 1
+      end
+    end
+
+    note Peel 3-hypergraph
+    stacksize = ulong 0
+    while gt qsz 0 bound 25000000
+      qsz = sub qsz 1
+      idx = ulong get alone qsz
+      tc = ulong get t2count idx
+      if eq shr tc 2 1
+        h = get t2hash idx
+        found = and tc 3
+        put rev_h stacksize uchar found
+        put rev_ord stacksize h
+        stacksize = add stacksize 1
+
+        h0 = shr add mul shr h 32 scl shr mul and h U32_MASK scl 32 32
+        h1 = xor add h0 seglen and shr h 18 segmask
+        h2 = xor add add h0 seglen seglen and h segmask
+
+        o1 = h1
+        o2 = h2
+        f1 = ulong 1
+        f2 = ulong 2
+        if eq found 1
+          o1 = h2
+          o2 = h0
+          f1 = ulong 2
+          f2 = ulong 0
+        else
+          if eq found 2
+            o1 = h0
+            o2 = h1
+            f1 = ulong 0
+            f2 = ulong 1
+          end
+        end
+
+        tc1 = ulong get t2count o1
+        put alone qsz uint o1
+        if eq shr tc1 2 2
+          qsz = add qsz 1
+        end
+        put t2count o1 uchar xor sub tc1 4 f1
+        put t2hash o1 xor get t2hash o1 h
+
+        tc2 = ulong get t2count o2
+        put alone qsz uint o2
+        if eq shr tc2 2 2
+          qsz = add qsz 1
+        end
+        put t2count o2 uchar xor sub tc2 4 f2
+        put t2hash o2 xor get t2hash o2 h
+      end
+    end
+
+    if eq add stacksize dups size
+      ok = true
+      break
+    end
+    zero_bf_work size cap
+    rng = add rng ulong 0x9e3779b97f4a7c15
+    seed = splitmix64_val rng
+    put bf_seed 0 seed
+  end
+
+  if not ok
+    ret false
+  end
+
+  note Reverse assignment pass
+  bf8_clear_fps cap
+  i = stacksize
+  while gt i 0 bound 10000008
+    i = sub i 1
+    h = get rev_ord i
+    f = and xor h shr h 32 255
+    found = ulong get rev_h i
+    h0 = shr add mul shr h 32 scl shr mul and h U32_MASK scl 32 32
+    h1 = xor add h0 seglen and shr h 18 segmask
+    h2 = xor add add h0 seglen seglen and h segmask
+    if eq found 0
+      put fps h0 uchar xor xor f ulong get fps h1 ulong get fps h2
+    else
+      if eq found 1
+        put fps h1 uchar xor xor f ulong get fps h2 ulong get fps h0
+      else
+        put fps h2 uchar xor xor f ulong get fps h0 ulong get fps h1
+      end
+    end
+  end
+  ret true
+end
+
+fn bf8_contain_u key ulong seed ulong seglen ulong segmask ulong scl ulong to ulong inline
+  h = murmur64 add key seed
+  f = xor h shr h 32
+  h0 = mulhi_u64_u32 h scl
+  h1 = xor add h0 seglen and shr h 18 segmask
+  h2 = xor add add h0 seglen seglen and h segmask
+  v = xor xor ulong get fps h0 ulong get fps h1 ulong get fps h2
+  d = and xor f v 255
+  ret shr sub d 1 63
+end
+
+fn bf8_contain key ulong seed ulong seglen ulong segmask ulong scl ulong to bool inline
+  ret ne bf8_contain_u key seed seglen segmask scl 0
+end
+
+note ---- Classic Xor8 filter (matching xorfilter.h) ----
+fn x8_allocate size ulong to void
+  cap = ulong add 32.0f64 mul 1.23f64 f64 size
+  blk = div cap 3
+  if eq blk 0
+    blk = ulong 1
+  end
+  put x8_blklen 0 blk
+  put x8_arrlen 0 mul blk 3
+end
+
+fn x8_populate size ulong to bool
+  if eq size 0
+    ret false
+  end
+  blk = get x8_blklen 0
+  blk2 = shl blk 1
+  cap = get x8_arrlen 0
+  rng = ulong 1
+  rng = add rng ulong 0x9e3779b97f4a7c15
+  seed = splitmix64_val rng
+  put x8_seed 0 seed
+
+  ok = false
+  stacksize = ulong 0
+  for attempt ulong 100
+    for i ulong cap bound 12300036
+      put t2count i uchar 0
+      put t2hash i 0
+    end
+    ovf = ulong 0
+    for i ulong size bound 10000008
+      h = murmur64 add get keys i seed
+      h0 = shr mul and h U32_MASK blk 32
+      h1 = add shr mul and rotl h 21 U32_MASK blk 32 blk
+      h2 = add shr mul and rotl h 42 U32_MASK blk 32 blk2
+      c0 = add ulong get t2count h0 1
+      c1 = add ulong get t2count h1 1
+      c2 = add ulong get t2count h2 1
+      if or ge c0 255 or ge c1 255 ge c2 255
+        ovf = ulong 1
+      else
+        put t2count h0 uchar c0
+        put t2count h1 uchar c1
+        put t2count h2 uchar c2
+        put t2hash h0 xor get t2hash h0 h
+        put t2hash h1 xor get t2hash h1 h
+        put t2hash h2 xor get t2hash h2 h
+      end
+    end
+    if ne ovf 0
+      rng = add rng ulong 0x9e3779b97f4a7c15
+      seed = splitmix64_val rng
+      put x8_seed 0 seed
+      continue
+    end
+    qsz = ulong 0
+    for i ulong cap bound 12300036
+      if eq get t2count i 1
+        put alone qsz uint i
+        qsz = add qsz 1
+      end
+    end
+    stacksize = ulong 0
+    while gt qsz 0 bound 25000000
+      qsz = sub qsz 1
+      idx = ulong get alone qsz
+      if eq get t2count idx 1
+        h = get t2hash idx
+        put rev_ord stacksize h
+        found = ulong 0
+        if ge idx blk2
+          found = ulong 2
+        else
+          if ge idx blk
+            found = ulong 1
+          end
+        end
+        put rev_h stacksize uchar found
+        stacksize = add stacksize 1
+
+        h0 = shr mul and h U32_MASK blk 32
+        h1 = add shr mul and rotl h 21 U32_MASK blk 32 blk
+        h2 = add shr mul and rotl h 42 U32_MASK blk 32 blk2
+
+        c0 = sub ulong get t2count h0 1
+        put t2count h0 uchar c0
+        put t2hash h0 xor get t2hash h0 h
+        if eq c0 1
+          put alone qsz uint h0
+          qsz = add qsz 1
+        end
+        c1 = sub ulong get t2count h1 1
+        put t2count h1 uchar c1
+        put t2hash h1 xor get t2hash h1 h
+        if eq c1 1
+          put alone qsz uint h1
+          qsz = add qsz 1
+        end
+        c2 = sub ulong get t2count h2 1
+        put t2count h2 uchar c2
+        put t2hash h2 xor get t2hash h2 h
+        if eq c2 1
+          put alone qsz uint h2
+          qsz = add qsz 1
+        end
+      end
+    end
+    if eq stacksize size
+      ok = true
+      break
+    end
+    rng = add rng ulong 0x9e3779b97f4a7c15
+    seed = splitmix64_val rng
+    put x8_seed 0 seed
+  end
+
+  if not ok
+    ret false
+  end
+
+  bf8_clear_fps cap
+  i = stacksize
+  while gt i 0 bound 10000008
+    i = sub i 1
+    h = get rev_ord i
+    f = ulong bf_fp h
+    found = ulong get rev_h i
+    h0 = shr mul and h U32_MASK blk 32
+    h1 = add shr mul and rotl h 21 U32_MASK blk 32 blk
+    h2 = add shr mul and rotl h 42 U32_MASK blk 32 blk2
+    if eq found 0
+      put fps h0 uchar xor xor f ulong get fps h1 ulong get fps h2
+    else
+      if eq found 1
+        put fps h1 uchar xor xor f ulong get fps h0 ulong get fps h2
+      else
+        put fps h2 uchar xor xor f ulong get fps h0 ulong get fps h1
+      end
+    end
+  end
+  ret true
+end
+
+fn x8_contain_u key ulong seed ulong blk ulong blk2 ulong to ulong inline
+  h = murmur64 add key seed
+  f = xor h shr h 32
+  h0 = shr mul and h U32_MASK blk 32
+  h1 = add shr mul and rotl h 21 U32_MASK blk 32 blk
+  h2 = add shr mul and rotl h 42 U32_MASK blk 32 blk2
+  v = xor xor ulong get fps h0 ulong get fps h1 ulong get fps h2
+  d = and xor f v 255
+  ret shr sub d 1 63
+end
+
+fn x8_contain key ulong seed ulong blk ulong blk2 ulong to bool inline
+  ret ne x8_contain_u key seed blk blk2 0
+end
+
+note ---- Hot query loops (manually inlined, zero call overhead, branchless!) ----
+fn bench_bf8_queries start ulong n ulong to ulong
+  seed = get bf_seed 0
+  seglen = get bf_seglen 0
+  segmask = get bf_segmask 0
+  scl = get bf_segcntlen 0
+  found = ulong 0
+  lim = add start n
+  k = start
+  while lt k lim bound 10000008
+    h = add k seed
+    h = xor h shr h 33
+    h = mul h ulong 0xff51afd7ed558ccd
+    h = xor h shr h 33
+    h = mul h ulong 0xc4ceb9fe1a85ec53
+    h = xor h shr h 33
+    h0 = shr add mul shr h 32 scl shr mul and h U32_MASK scl 32 32
+    h1 = xor add h0 seglen and shr h 18 segmask
+    h2 = xor add add h0 seglen seglen and h segmask
+    v = xor xor ulong get fps h0 ulong get fps h1 ulong get fps h2
+    d = and xor xor h shr h 32 v 255
+    found = add found shr sub d 1 63
+    k = add k 1
+  end
+  ret found
+end
+
+fn bench_x8_queries start ulong n ulong to ulong
+  seed = get x8_seed 0
+  blk = get x8_blklen 0
+  blk2 = shl blk 1
+  found = ulong 0
+  lim = add start n
+  k = start
+  while lt k lim bound 10000008
+    h = add k seed
+    h = xor h shr h 33
+    h = mul h ulong 0xff51afd7ed558ccd
+    h = xor h shr h 33
+    h = mul h ulong 0xc4ceb9fe1a85ec53
+    h = xor h shr h 33
+    h0 = shr mul and h U32_MASK blk 32
+    h1 = add shr mul and rotl h 21 U32_MASK blk 32 blk
+    h2 = add shr mul and rotl h 42 U32_MASK blk 32 blk2
+    v = xor xor ulong get fps h0 ulong get fps h1 ulong get fps h2
+    d = and xor xor h shr h 32 v 255
+    found = add found shr sub d 1 63
+    k = add k 1
+  end
+  ret found
+end
+
+fn fps_fnv64 cap ulong to ulong
+  h = ulong 0xcbf29ce484222325
+  prime = ulong 0x100000001b3
+  for i ulong cap bound 12300036
+    h = mul xor h ulong get fps i prime
+  end
+  ret h
+end
+
+note ---- Comprehensive self-test ----
+text msg_st_fail "SELFTEST FAIL xor_filter\n"
+text msg_st_pass "SELFTEST PASS xor_filter checks="
+text msg_nl "\n"
+
+fn test_bf8_size sz ulong to ulong
+  for i ulong sz bound 100008
+    put keys i mul i 2
+  end
+  bf8_allocate sz
+  if not bf8_populate sz
+    ret 0
+  end
+  seed = get bf_seed 0
+  seglen = get bf_seglen 0
+  segmask = get bf_segmask 0
+  scl = get bf_segcntlen 0
+  note Verify 0% false negatives on all inserted keys
+  for i ulong sz bound 100008
+    if not bf8_contain get keys i seed seglen segmask scl
+      ret 0
+    end
+  end
+  note Verify FPP on odd (non-inserted) keys is sane (< 2% for large sz)
+  fp = ulong 0
+  for i ulong sz bound 100008
+    if bf8_contain add mul i 2 1 seed seglen segmask scl
+      fp = add fp 1
+    end
+  end
+  if and ge sz 10000 gt mul fp 50 sz
+    ret 0
+  end
+  ret add sz sz
+end
+
+fn test_x8_size sz ulong to ulong
+  for i ulong sz bound 100008
+    put keys i mul i 2
+  end
+  x8_allocate sz
+  if not x8_populate sz
+    ret 0
+  end
+  seed = get x8_seed 0
+  blk = get x8_blklen 0
+  blk2 = shl blk 1
+  for i ulong sz bound 100008
+    if not x8_contain get keys i seed blk blk2
+      ret 0
+    end
+  end
+  fp = ulong 0
+  for i ulong sz bound 100008
+    if x8_contain add mul i 2 1 seed blk blk2
+      fp = add fp 1
+    end
+  end
+  if and ge sz 10000 gt mul fp 50 sz
+    ret 0
+  end
+  ret add sz sz
+end
+
+fn run_selftest to int
+  checks = ulong 0
+
+  note Explicit carry-boundary unit vectors for mulhi_u64_u32 (catches dropped low-word carry)
+  if ne mulhi_u64_u32 ulong 0x00000001ffffffff ulong 0x80000002 ulong 1
+    puts_out msg_st_fail
+    flush_out
+    ret 10
+  end
+  if ne mulhi_u64_u32 ulong 0xffffffffffffffff ulong 0xffffffff ulong 0xfffffffe
+    puts_out msg_st_fail
+    flush_out
+    ret 11
+  end
+  if ne mulhi_u64_u32 ulong 0x00000000ffffffff ulong 0xffffffff ulong 0
+    puts_out msg_st_fail
+    flush_out
+    ret 12
+  end
+  if ne mulhi_u64_u32 ulong 0x80000000ffffffff ulong 0x80000001 ulong 0x40000001
+    puts_out msg_st_fail
+    flush_out
+    ret 13
+  end
+  if ne mulhi_u64_u32 ulong 0x00000001ffffffff ulong 1114112 ulong 0
+    puts_out msg_st_fail
+    flush_out
+    ret 14
+  end
+  if ne mulhi_u64_u32 ulong 0x00001000ffffffff ulong 1114112 ulong 1
+    puts_out msg_st_fail
+    flush_out
+    ret 15
+  end
+  checks = add checks 6
+
+  sizes = new ulong 5 0
+  put sizes 0 10
+  put sizes 1 100
+  put sizes 2 1000
+  put sizes 3 10000
+  put sizes 4 50000
+  for i ulong 5
+    sz = get sizes i
+    c1 = test_bf8_size sz
+    if eq c1 0
+      puts_out msg_st_fail
+      flush_out
+      ret 1
+    end
+    checks = add checks c1
+    c2 = test_x8_size sz
+    if eq c2 0
+      puts_out msg_st_fail
+      flush_out
+      ret 2
+    end
+    checks = add checks c2
+  end
+  note Verify exact 1M Binary Fuse 8 allocation parameters match C binaryfusefilter.h
+  bf8_allocate 1000000
+  if or ne get bf_seglen 0 8192 or ne get bf_segcnt 0 136 ne get bf_arrlen 0 1130496
+    puts_out msg_st_fail
+    flush_out
+    ret 3
+  end
+  checks = add checks 3
+
+  note Carry-triggering end-to-end check on 200K keys (exercises bf8_populate + bench_bf8_queries inlined mulhi!)
+  for i ulong 200000 bound 200008
+    put keys i mul i 2
+  end
+  bf8_allocate 200000
+  if not bf8_populate 200000
+    puts_out msg_st_fail
+    flush_out
+    ret 16
+  end
+  q200 = bench_bf8_queries 0 200000
+  note All 100,000 even keys MUST match (0 FN) and odd FPP must be sane (< 1%)
+  if or lt q200 100000 gt q200 101000
+    puts_out msg_st_fail
+    flush_out
+    ret 17
+  end
+  note Verify every inserted key matches via bf8_contain (catches populate-vs-query mulhi divergence!)
+  seed2 = get bf_seed 0
+  seglen2 = get bf_seglen 0
+  segmask2 = get bf_segmask 0
+  scl2 = get bf_segcntlen 0
+  for i ulong 200000 bound 200008
+    if not bf8_contain mul i 2 seed2 seglen2 segmask2 scl2
+      puts_out msg_st_fail
+      flush_out
+      ret 18
+    end
+  end
+  checks = add checks 200001
+
+  puts_out msg_st_pass
+  put_u64 checks
+  puts_out msg_nl
+  flush_out
+  ret 0
+end
+
+text lbl_hdr "BENCH xor_filter N="
+text lbl_bf8 "binary_fuse8  build_ns="
+text lbl_x8  "xor8          build_ns="
+text lbl_qns " query_ns="
+text lbl_fnd " found="
+text lbl_fp  " fp_per_m="
+text lbl_arr " arrlen="
+text lbl_chk " fnv64="
+text lbl_err "POPULATE OR FN FAIL\n"
+
+fn main to int
+  if has_flag flag_st
+    ret run_selftest
+  end
+
+  n = N_DEFAULT
+  if has_flag flag_10m
+    n = N_MAX
+  end
+
+  puts_out lbl_hdr
+  put_u64 n
+  puts_out msg_nl
+
+  note ---- Binary Fuse 8: keys = 0, 2, 4, ... (exact match to query.c!) ----
+  for i ulong n bound 10000008
+    put keys i mul i 2
+  end
+  bf8_allocate n
+  if not bf8_populate n
+    puts_out lbl_err
+    flush_out
+    ret 1
+  end
+  best_bf_build = U64_MAX
+  for r ulong REPS
+    t0 = monons
+    ok = bf8_populate n
+    t1 = monons
+    if not ok
+      puts_out lbl_err
+      flush_out
+      ret 2
+    end
+    dt = ulong sub t1 t0
+    if lt dt best_bf_build
+      best_bf_build = dt
+    end
+  end
+  bf_chk = fps_fnv64 get bf_arrlen 0
+
+  note Verify 0% false negatives on all n inserted keys
+  seed = get bf_seed 0
+  seglen = get bf_seglen 0
+  segmask = get bf_segmask 0
+  scl = get bf_segcntlen 0
+  for i ulong n bound 10000008
+    if not bf8_contain mul i 2 seed seglen segmask scl
+      puts_out lbl_err
+      flush_out
+      ret 3
+    end
+  end
+
+  note Query 0..n-1 (half hits = even, half misses = odd, matching query.c!)
+  best_bf_q = U64_MAX
+  bf_found = ulong 0
+  for r ulong REPS
+    t0 = monons
+    bf_found = bench_bf8_queries 0 n
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_bf_q
+      best_bf_q = dt
+    end
+  end
+  bf_fp_cnt = sub bf_found shr n 1
+
+  puts_out lbl_bf8
+  put_u64 best_bf_build
+  puts_out lbl_qns
+  put_u64 best_bf_q
+  puts_out lbl_fnd
+  put_u64 bf_found
+  puts_out lbl_fp
+  put_u64 mul bf_fp_cnt 2
+  puts_out lbl_arr
+  put_u64 get bf_arrlen 0
+  puts_out lbl_chk
+  put_u64 bf_chk
+  puts_out msg_nl
+
+  note ---- Classic Xor8: keys = 0, 2, 4, ... ----
+  x8_allocate n
+  if not x8_populate n
+    puts_out lbl_err
+    flush_out
+    ret 4
+  end
+  best_x8_build = U64_MAX
+  for r ulong REPS
+    t0 = monons
+    ok = x8_populate n
+    t1 = monons
+    if not ok
+      puts_out lbl_err
+      flush_out
+      ret 5
+    end
+    dt = ulong sub t1 t0
+    if lt dt best_x8_build
+      best_x8_build = dt
+    end
+  end
+  x8_chk = fps_fnv64 get x8_arrlen 0
+
+  xseed = get x8_seed 0
+  xblk = get x8_blklen 0
+  xblk2 = shl xblk 1
+  for i ulong n bound 10000008
+    if not x8_contain mul i 2 xseed xblk xblk2
+      puts_out lbl_err
+      flush_out
+      ret 6
+    end
+  end
+
+  best_x8_q = U64_MAX
+  x8_found = ulong 0
+  for r ulong REPS
+    t0 = monons
+    x8_found = bench_x8_queries 0 n
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_x8_q
+      best_x8_q = dt
+    end
+  end
+  x8_fp_cnt = sub x8_found shr n 1
+
+  puts_out lbl_x8
+  put_u64 best_x8_build
+  puts_out lbl_qns
+  put_u64 best_x8_q
+  puts_out lbl_fnd
+  put_u64 x8_found
+  puts_out lbl_fp
+  put_u64 mul x8_fp_cnt 2
+  puts_out lbl_arr
+  put_u64 get x8_arrlen 0
+  puts_out lbl_chk
+  put_u64 x8_chk
+  puts_out msg_nl
+  flush_out
+  ret 0
+end

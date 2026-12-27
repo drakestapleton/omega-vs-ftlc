@@ -1,0 +1,17 @@
+library	compiler	tests_passed	tests_total	status	notes
+streamvbyte	gcc	1	1	PASS	tests/unit.c exited 0
+streamvbyte	ftlc	1	1	PASS	tests/unit.c exited 0
+xor_singleheader	gcc	1	1	PASS	tests/unit.c exited 0
+xor_singleheader	ftlc	1	1	PASS	tests/unit.c exited 0
+fastbase64	gcc	1	1	PASS	tests/unit.c exited 0 (AVX2 enabled)
+fastbase64	ftlc	1	1	PASS	tests/unit.c exited 0 (AVX2 enabled)
+fastmod	gcc	1	1	PASS	tests/unit.c (-DFASTMOD_QUICK_TESTS) Code looks good
+fastmod	ftlc	1	1	PASS	tests/unit.c (-DFASTMOD_QUICK_TESTS) Code looks good
+fast_float	gcc	27	27	PASS	tests/basictest.cpp doctest 27/27 passed
+fast_float	ftlc	31	31	PASS	tests/basictest.cpp doctest 31/31 passed
+CRoaring	gcc	11	12	PARTIAL	C *_unit.c suites (169 cmocka cases passed); toplevel_unit missing helper link symbol
+CRoaring	ftlc	0	12	FAIL	ftlc: error: -lcmocka: FTLC does not link prebuilt libraries
+simdutf	gcc	1	6	PARTIAL	amalgamation_demo PASS; 5 upstream tests needed C++20 helpers (compiled with -std=c++17)
+simdutf	ftlc	1	6	PARTIAL	amalgamation_demo PASS; 5 upstream tests needed C++20 helpers (compiled with -std=c++17)
+simdjson	gcc	3	3	PASS	singleheader/amalgamate_demo.cpp PASS
+simdjson	ftlc	3	3	PASS	singleheader/amalgamate_demo.cpp PASS

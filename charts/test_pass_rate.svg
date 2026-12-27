@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 799" width="1040" height="799" role="img">
+<style>
+.sans { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+.mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+</style>
+<rect x="0" y="0" width="1040" height="799" fill="#0a0a0f"/>
+<rect x="16" y="16" width="1008" height="767" rx="12" fill="#14141f" stroke="#262638" stroke-width="1"/>
+<text x="44" y="50" class="mono" font-size="11" font-weight="600" letter-spacing="2" fill="#63b3ed">CORRECTNESS, PARITY &amp; MUTATION AUDIT</text>
+<text x="44" y="80" class="sans" font-size="22" font-weight="700" fill="#ffffff">Test Suite Pass Rate: Omega 2.1.0 vs FTLC v0.4.28 vs GCC 13.3</text>
+<text x="44" y="103" class="sans" font-size="13" fill="#9ca3af">Percentage of tests passing across Spark AArch64, Cloud x86-64, Self-Build Fixpoints, and Rule 24 Mutation Kill Rate</text>
+<rect x="44" y="122" width="12" height="12" rx="3" fill="#3987e5"/>
+<text x="62" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">Omega 2.1.0</text>
+<rect x="165" y="122" width="12" height="12" rx="3" fill="#d95926"/>
+<text x="183" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">FTLC v0.4.28</text>
+<rect x="293" y="122" width="12" height="12" rx="3" fill="#199e70"/>
+<text x="311" y="132" class="sans" font-size="12" font-weight="500" fill="#e2e8f0">GCC 13.3</text>
+<text x="996" y="132" text-anchor="end" class="mono" font-size="11" fill="#8b92a8">Pass rate (%)</text>
+<line x1="245" y1="156" x2="245" y2="721" stroke="#363652" stroke-width="1"/>
+<text x="245" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">0</text>
+<line x1="361" y1="156" x2="361" y2="721" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="361" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">20</text>
+<line x1="477" y1="156" x2="477" y2="721" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="477" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">40</text>
+<line x1="593" y1="156" x2="593" y2="721" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="593" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">60</text>
+<line x1="709" y1="156" x2="709" y2="721" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="709" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">80</text>
+<line x1="825" y1="156" x2="825" y2="721" stroke="#242438" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="825" y="739" text-anchor="middle" class="mono" font-size="11" fill="#8b92a8">100</text>
+<text x="231" y="200" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64 Core 8 (unpatched)</text>
+<rect x="245" y="166" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="178" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (8/8, 1.89M checks)</text>
+<rect x="245" y="187" width="49" height="16" rx="4" fill="#d95926"/>
+<text x="302" y="199" class="mono" font-size="11" font-weight="500" fill="#d1d5db">8.6% (28/327; 4 NEON fail)</text>
+<rect x="245" y="208" width="580" height="16" rx="4" fill="#199e70"/>
+<text x="833" y="220" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (327/327)</text>
+<line x1="44" y1="236" x2="996" y2="236" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="279" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64 Core 8 (scalar flag)</text>
+<rect x="245" y="245" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="257" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (8/8 kernels)</text>
+<rect x="245" y="266" width="218" height="16" rx="4" fill="#d95926"/>
+<text x="471" y="278" class="mono" font-size="11" font-weight="500" fill="#d1d5db">37.6% (123/327; +simdutf)</text>
+<rect x="245" y="287" width="580" height="16" rx="4" fill="#199e70"/>
+<text x="833" y="299" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (327/327)</text>
+<line x1="44" y1="315" x2="996" y2="315" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="358" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Spark A64 Track A C99</text>
+<rect x="245" y="324" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="336" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (7/7 parity)</text>
+<rect x="245" y="345" width="580" height="16" rx="4" fill="#d95926"/>
+<text x="833" y="357" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (7/7 parity)</text>
+<rect x="245" y="366" width="580" height="16" rx="4" fill="#199e70"/>
+<text x="833" y="378" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (7/7 parity)</text>
+<line x1="44" y1="394" x2="996" y2="394" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="437" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Cloud x86-64 Core 8 Tests</text>
+<rect x="245" y="403" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="415" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (8/8, exact parity)</text>
+<rect x="245" y="424" width="403" height="16" rx="4" fill="#d95926"/>
+<text x="656" y="436" class="mono" font-size="11" font-weight="500" fill="#d1d5db">69.6% (39/56; CRoaring 0/12)</text>
+<rect x="245" y="445" width="513" height="16" rx="4" fill="#199e70"/>
+<text x="766" y="457" class="mono" font-size="11" font-weight="500" fill="#d1d5db">88.5% (46/52; C++17/link)</text>
+<line x1="44" y1="473" x2="996" y2="473" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="516" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Cloud x86-64 Track A C99</text>
+<rect x="245" y="482" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="494" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (5/5 parity)</text>
+<rect x="245" y="503" width="580" height="16" rx="4" fill="#d95926"/>
+<text x="833" y="515" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (5/5 parity)</text>
+<rect x="245" y="524" width="580" height="16" rx="4" fill="#199e70"/>
+<text x="833" y="536" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (5/5 parity)</text>
+<line x1="44" y1="552" x2="996" y2="552" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="595" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Self-Build Fixpoint (2 hosts)</text>
+<rect x="245" y="561" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="573" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (2/2 bit-exact)</text>
+<rect x="245" y="582" width="580" height="16" rx="4" fill="#d95926"/>
+<text x="833" y="594" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (2/2 bit-exact)</text>
+<text x="253" y="615" class="mono" font-size="11" font-weight="500" fill="#d1d5db">0% (0/2; needs GCC 14+)</text>
+<line x1="44" y1="631" x2="996" y2="631" stroke="#1f1f30" stroke-width="1"/>
+<text x="231" y="674" text-anchor="end" class="sans" font-size="13" font-weight="500" fill="#e5e7eb">Rule 24 Mutation Kill Rate</text>
+<rect x="245" y="640" width="580" height="16" rx="4" fill="#3987e5"/>
+<text x="833" y="652" class="mono" font-size="11" font-weight="500" fill="#d1d5db">100% (18/18 non-equiv)</text>
+<rect x="245" y="661" width="44" height="16" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="673" class="mono" font-size="11" font-weight="500" fill="#d1d5db">N/A (external binary)</text>
+<rect x="245" y="682" width="44" height="16" rx="3" fill="none" stroke="#4b5563" stroke-width="1" stroke-dasharray="3,2"/>
+<text x="297" y="694" class="mono" font-size="11" font-weight="500" fill="#d1d5db">N/A (external binary)</text>
+<line x1="825" y1="152" x2="825" y2="721" stroke="#63b3ed" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="825" y="148" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#63b3ed">100% Pass</text>
+<text x="44" y="769" class="mono" font-size="11" fill="#71718a">Sources: results/spark-a64/tests_pass.tsv, results/cloud-x86_64/tests_pass.tsv, results/MUTATION_REPORT.md | Verified 2026-12-27</text>
+</svg>

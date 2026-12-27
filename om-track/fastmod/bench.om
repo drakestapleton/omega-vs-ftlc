@@ -1,0 +1,808 @@
+om2 release
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 implementation of Lemire fastmod/fastdiv (u32, s32, u64)
+note Targets both a64linux and x86linux with zero hardcoded target directive.
+
+const N_VALS ulong 10000000
+const N_ROUNDS ulong 10
+const REPS ulong 3
+const U32_MASK ulong 4294967295
+const U64_MAX ulong 18446744073709551615
+const CONST_MOD ulong 34124121
+const VAR_MOD ulong 1000003
+
+global vals uint 10000000
+global outbuf uchar 4096
+global outpos ulong 1
+global argbuf uchar 256
+
+fn flush_out to void
+  n = get outpos 0
+  if gt n 0
+    k = write 1 outbuf 0 n
+    put outpos 0 0
+  end
+end
+
+fn putc_out c uchar to void
+  p = get outpos 0
+  if ge p 4096
+    flush_out
+    p = ulong 0
+  end
+  put outbuf p c
+  put outpos 0 add p 1
+end
+
+fn puts_out s view uchar * to void
+  n = len s
+  for i ulong n bound 4096
+    putc_out get s i
+  end
+end
+
+fn put_u64 v ulong to void
+  tmp = new uchar 24 0
+  if eq v 0
+    putc_out uchar 48
+    ret
+  end
+  k = ulong 0
+  x = v
+  while gt x 0 bound 24
+    q = div x 10
+    r = sub x mul q 10
+    put tmp k uchar add r 48
+    k = add k 1
+    x = q
+  end
+  while gt k 0 bound 24
+    k = sub k 1
+    putc_out get tmp k
+  end
+end
+
+fn has_selftest to bool
+  ac = argcnt
+  if le ac 1
+    ret false
+  end
+  for i ulong 16
+    if ge long i ac
+      break
+    end
+    if ge i 1
+      n = argread i argbuf 0 256
+      if eq n 10
+        if and eq get argbuf 0 45 eq get argbuf 1 45
+          if and eq get argbuf 2 115 eq get argbuf 3 101
+            if and eq get argbuf 4 108 eq get argbuf 5 102
+              if and eq get argbuf 6 116 eq get argbuf 7 101
+                if and eq get argbuf 8 115 eq get argbuf 9 116
+                  ret true
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  ret false
+end
+
+note ---- Lemire 32-bit unsigned fastmod / fastdiv / is_divisible ----
+note M = ceil(2^64 / d) = floor((2^64 - 1) / d) + 1 for d in 1..2^32-1.
+fn compute_m_u32 d ulong to ulong inline
+  ret add div U64_MAX d 1
+end
+
+note Exact ((u128)lowbits * (u32)d) >> 64 without overflow:
+note hi*d + ((lo*d) >> 32) <= (2^32-1)^2 + (2^32-2) = 2^64 - 2^32 - 1 < 2^64.
+fn mul128_u32 lowbits ulong d ulong to ulong inline
+  lo = and lowbits U32_MASK
+  hi = shr lowbits 32
+  ret shr add mul hi d shr mul lo d 32 32
+end
+
+fn fastmod_u32 a ulong m ulong d ulong to ulong inline
+  lowbits = mul m a
+  ret mul128_u32 lowbits d
+end
+
+fn fastdiv_u32 a ulong m ulong to ulong inline
+  ret mul128_u32 m a
+end
+
+fn fastdiv_u32_pre a ulong mhi ulong mlo ulong to ulong inline
+  ret shr add mul mhi a shr mul mlo a 32 32
+end
+
+fn is_divisible_u32 a ulong m ulong to bool inline
+  ret le mul a m sub m 1
+end
+
+note ---- Lemire 32-bit signed fastmod / fastdiv ----
+fn mulhi_u64 a ulong b ulong to ulong inline
+  a0 = and a U32_MASK
+  a1 = shr a 32
+  b0 = and b U32_MASK
+  b1 = shr b 32
+  p11 = mul a1 b1
+  p01 = mul a0 b1
+  p10 = mul a1 b0
+  p00 = mul a0 b0
+  mid = add add p10 shr p00 32 and p01 U32_MASK
+  ret add add p11 shr mid 32 shr p01 32
+end
+
+fn mulhi_s64 a long b long to long inline
+  ua = bitcast ulong a
+  ub = bitcast ulong b
+  hi = mulhi_u64 ua ub
+  if lt a 0
+    hi = sub hi ub
+  end
+  if lt b 0
+    hi = sub hi ua
+  end
+  ret bitcast long hi
+end
+
+fn compute_m_s32 d long to ulong inline
+  ad = d
+  if lt ad 0
+    ad = neg ad
+  end
+  ud = ulong ad
+  m = add div U64_MAX ud 1
+  if eq and ud sub ud 1 0
+    m = add m 1
+  end
+  ret m
+end
+
+fn fastmod_s32 a long m ulong pos_d long to long inline
+  ua = bitcast ulong a
+  lowbits = mul m ua
+  hi = long mul128_u32 lowbits ulong pos_d
+  if lt a 0
+    ret sub hi sub pos_d 1
+  end
+  ret hi
+end
+
+fn fastdiv_s32 a long m ulong d long to long inline
+  sm = bitcast long m
+  hi = mulhi_s64 a sm
+  if lt sm 0
+    hi = add hi a
+  end
+  q = hi
+  if lt a 0
+    q = add q 1
+  end
+  if lt d 0
+    ret neg q
+  end
+  ret q
+end
+
+note ---- Lemire 64-bit unsigned fastmod / fastdiv (128-bit M = (mhi, mlo)) ----
+fn div128_by_u64_lo d ulong to ulong
+  note Compute M_lo = ((2^128 - 1) / d + 1) mod 2^64 using binary long division
+  qhi = div U64_MAX d
+  rem_hi = sub U64_MAX mul qhi d
+  qlo = ulong 0
+  r = rem_hi
+  for bit ulong 64
+    top = shr r 63
+    r = or shl r 1 1
+    if or ne top 0 ge r d
+      r = sub r d
+      qlo = or qlo shl ulong 1 sub 63 bit
+    end
+  end
+  ret add qlo 1
+end
+
+fn div128_by_u64_hi d ulong to ulong
+  qhi = div U64_MAX d
+  rem_hi = sub U64_MAX mul qhi d
+  qlo = ulong 0
+  r = rem_hi
+  for bit ulong 64
+    top = shr r 63
+    r = or shl r 1 1
+    if or ne top 0 ge r d
+      r = sub r d
+      qlo = or qlo shl ulong 1 sub 63 bit
+    end
+  end
+  if eq qlo U64_MAX
+    ret add qhi 1
+  end
+  ret qhi
+end
+
+fn fastmod_u64 a ulong mhi ulong mlo ulong d ulong to ulong inline
+  note low128 = (mhi * a + mulhi(mlo, a), mlo * a)
+  lb_lo = mul mlo a
+  lb_hi = add mulhi_u64 mlo a mul mhi a
+  note return top 64 bits of (low128 * d) >> 128
+  bh_hi = mulhi_u64 lb_lo d
+  th_lo = mul lb_hi d
+  th_hi = mulhi_u64 lb_hi d
+  s_lo = add th_lo bh_hi
+  carry = ulong 0
+  if lt s_lo th_lo
+    carry = ulong 1
+  end
+  ret add th_hi carry
+end
+
+fn fastdiv_u64 a ulong mhi ulong mlo ulong to ulong inline
+  bh_hi = mulhi_u64 mlo a
+  th_lo = mul mhi a
+  th_hi = mulhi_u64 mhi a
+  s_lo = add th_lo bh_hi
+  carry = ulong 0
+  if lt s_lo th_lo
+    carry = ulong 1
+  end
+  ret add th_hi carry
+end
+
+note ---- Deterministic input generator (SplitMix64) ----
+fn fill_inputs to void
+  st = ulong 0x9e3779b97f4a7c15
+  for i ulong N_VALS
+    st = add st ulong 0x9e3779b97f4a7c15
+    z = mul xor st shr st 30 ulong 0xbf58476d1ce4e5b9
+    z = mul xor z shr z 27 ulong 0x94d049bb133111eb
+    z = xor z shr z 31
+    put vals i uint and z U32_MASK
+  end
+end
+
+note ---- Hot benchmark kernels (4-way unrolled with independent accumulators) ----
+fn bench_fastmod_u32_pass m ulong d ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    l0 = mul m a0
+    l1 = mul m a1
+    l2 = mul m a2
+    l3 = mul m a3
+    s0 = add s0 shr add mul shr l0 32 d shr mul and l0 U32_MASK d 32 32
+    s1 = add s1 shr add mul shr l1 32 d shr mul and l1 U32_MASK d 32 32
+    s2 = add s2 shr add mul shr l2 32 d shr mul and l2 U32_MASK d 32 32
+    s3 = add s3 shr add mul shr l3 32 d shr mul and l3 U32_MASK d 32 32
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+fn bench_fastdiv_u32_pass mhi ulong mlo ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    s0 = add s0 shr add mul mhi a0 shr mul mlo a0 32 32
+    s1 = add s1 shr add mul mhi a1 shr mul mlo a1 32 32
+    s2 = add s2 shr add mul mhi a2 shr mul mlo a2 32 32
+    s3 = add s3 shr add mul mhi a3 shr mul mlo a3 32 32
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+fn bench_fastmoddiv_u32_pass m ulong mhi ulong mlo ulong d ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    l0 = mul m a0
+    l1 = mul m a1
+    l2 = mul m a2
+    l3 = mul m a3
+    r0 = shr add mul shr l0 32 d shr mul and l0 U32_MASK d 32 32
+    r1 = shr add mul shr l1 32 d shr mul and l1 U32_MASK d 32 32
+    r2 = shr add mul shr l2 32 d shr mul and l2 U32_MASK d 32 32
+    r3 = shr add mul shr l3 32 d shr mul and l3 U32_MASK d 32 32
+    q0 = shr add mul mhi a0 shr mul mlo a0 32 32
+    q1 = shr add mul mhi a1 shr mul mlo a1 32 32
+    q2 = shr add mul mhi a2 shr mul mlo a2 32 32
+    q3 = shr add mul mhi a3 shr mul mlo a3 32 32
+    s0 = add s0 add r0 q0
+    s1 = add s1 add r1 q1
+    s2 = add s2 add r2 q2
+    s3 = add s3 add r3 q3
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+fn bench_hw_rem_u32_pass d ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    s0 = add s0 rem a0 d
+    s1 = add s1 rem a1 d
+    s2 = add s2 rem a2 d
+    s3 = add s3 rem a3 d
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+fn bench_hw_div_u32_pass d ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    s0 = add s0 div a0 d
+    s1 = add s1 div a1 d
+    s2 = add s2 div a2 d
+    s3 = add s3 div a3 d
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+fn bench_mask_u32_pass mask ulong to ulong
+  s0 = ulong 0
+  s1 = ulong 0
+  s2 = ulong 0
+  s3 = ulong 0
+  i = ulong 0
+  while lt i N_VALS bound 2500001
+    a0 = ulong get vals i
+    a1 = ulong get vals add i 1
+    a2 = ulong get vals add i 2
+    a3 = ulong get vals add i 3
+    s0 = add s0 and a0 mask
+    s1 = add s1 and a1 mask
+    s2 = add s2 and a2 mask
+    s3 = add s3 and a3 mask
+    i = add i 4
+  end
+  ret add add s0 s1 add s2 s3
+end
+
+note ---- Comprehensive self-test ----
+text msg_st_fail "SELFTEST FAIL fastmod\n"
+text msg_st_pass "SELFTEST PASS fastmod checks="
+text msg_nl "\n"
+
+fn test_u32_divisor d ulong to ulong
+  m = compute_m_u32 d
+  mhi = shr m 32
+  mlo = and m U32_MASK
+  checks = ulong 0
+  note Sweep 0..65535
+  for a ulong 65536
+    fm = fastmod_u32 a m d
+    ex = rem a d
+    if ne fm ex
+      ret 0
+    end
+    if ne is_divisible_u32 a m eq ex 0
+      ret 0
+    end
+    if gt d 1
+      fd = fastdiv_u32 a m
+      fdp = fastdiv_u32_pre a mhi mlo
+      exd = div a d
+      if or ne fd exd ne fdp exd
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  note High edge values near 2^31 and 2^32-1 and multiples of d
+  edges = new ulong 16 0
+  put edges 0 sub d 1
+  put edges 1 d
+  put edges 2 add d 1
+  put edges 3 ulong 2147483647
+  put edges 4 ulong 2147483648
+  put edges 5 ulong 4294967294
+  put edges 6 ulong 4294967295
+  put edges 7 ulong 1000000000
+  put edges 8 ulong 3000000000
+  put edges 9 ulong 34124121
+  put edges 10 ulong 68248242
+  put edges 11 ulong 4294901760
+  put edges 12 ulong 16777215
+  put edges 13 ulong 16777216
+  put edges 14 ulong 4294967291
+  put edges 15 ulong 0
+  for k ulong 16
+    a = get edges k
+    fm = fastmod_u32 a m d
+    ex = rem a d
+    if ne fm ex
+      ret 0
+    end
+    if ne is_divisible_u32 a m eq ex 0
+      ret 0
+    end
+    if gt d 1
+      if ne fastdiv_u32 a m div a d
+        ret 0
+      end
+      if ne fastdiv_u32_pre a mhi mlo div a d
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  ret checks
+end
+
+fn test_s32_divisor d long to ulong
+  pos_d = d
+  if lt pos_d 0
+    pos_d = neg pos_d
+  end
+  m = compute_m_s32 d
+  checks = ulong 0
+  note Sweep signed dividends from -4096 to 4096 plus extremes
+  for k ulong 8193
+    a = sub long k 4096
+    fm = fastmod_s32 a m pos_d
+    ex = rem a d
+    if ne fm ex
+      ret 0
+    end
+    if and ne d 1 ne d -1
+      fd = fastdiv_s32 a m d
+      if ne fd div a d
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  sedges = new long 8 0
+  put sedges 0 -2147483648
+  put sedges 1 -2147483647
+  put sedges 2 -1000003
+  put sedges 3 -1
+  put sedges 4 0
+  put sedges 5 1
+  put sedges 6 2147483646
+  put sedges 7 2147483647
+  for k ulong 8
+    a = get sedges k
+    fm = fastmod_s32 a m pos_d
+    if ne fm rem a d
+      ret 0
+    end
+    if and ne d 1 ne d -1
+      if ne fastdiv_s32 a m d div a d
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  ret checks
+end
+
+fn test_u64_divisor d ulong to ulong
+  mhi = div128_by_u64_hi d
+  mlo = div128_by_u64_lo d
+  checks = ulong 0
+  base = ulong 0x10000000000000
+  for k ulong 4096
+    a = add base k
+    if ne fastmod_u64 a mhi mlo d rem a d
+      ret 0
+    end
+    if gt d 1
+      if ne fastdiv_u64 a mhi mlo div a d
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  for k ulong 64
+    a = sub U64_MAX k
+    if ne fastmod_u64 a mhi mlo d rem a d
+      ret 0
+    end
+    if gt d 1
+      if ne fastdiv_u64 a mhi mlo div a d
+        ret 0
+      end
+    end
+    checks = add checks 1
+  end
+  ret checks
+end
+
+fn run_selftest to int
+  total = ulong 0
+  udivs = new ulong 20 0
+  put udivs 0 1
+  put udivs 1 2
+  put udivs 2 3
+  put udivs 3 4
+  put udivs 4 5
+  put udivs 5 7
+  put udivs 6 15
+  put udivs 7 16
+  put udivs 8 17
+  put udivs 9 100
+  put udivs 10 255
+  put udivs 11 256
+  put udivs 12 257
+  put udivs 13 65535
+  put udivs 14 65536
+  put udivs 15 1000003
+  put udivs 16 34124121
+  put udivs 17 2147483647
+  put udivs 18 2147483648
+  put udivs 19 4294967295
+  for i ulong 20
+    c = test_u32_divisor get udivs i
+    if eq c 0
+      puts_out msg_st_fail
+      flush_out
+      ret 1
+    end
+    total = add total c
+  end
+  sdivs = new long 12 0
+  put sdivs 0 2
+  put sdivs 1 -2
+  put sdivs 2 3
+  put sdivs 3 -3
+  put sdivs 4 7
+  put sdivs 5 -7
+  put sdivs 6 16
+  put sdivs 7 -16
+  put sdivs 8 1000003
+  put sdivs 9 -1000003
+  put sdivs 10 2147483647
+  put sdivs 11 -2147483647
+  for i ulong 12
+    c = test_s32_divisor get sdivs i
+    if eq c 0
+      puts_out msg_st_fail
+      flush_out
+      ret 1
+    end
+    total = add total c
+  end
+  u64divs = new ulong 8 0
+  put u64divs 0 2
+  put u64divs 1 3
+  put u64divs 2 7
+  put u64divs 3 255
+  put u64divs 4 1000003
+  put u64divs 5 34124121
+  put u64divs 6 1000000007
+  put u64divs 7 1000000000039
+  for i ulong 8
+    c = test_u64_divisor get u64divs i
+    if eq c 0
+      puts_out msg_st_fail
+      flush_out
+      ret 1
+    end
+    total = add total c
+  end
+  puts_out msg_st_pass
+  put_u64 total
+  puts_out msg_nl
+  flush_out
+  ret 0
+end
+
+text lbl_hdr "BENCH fastmod (N=100000000 ops = 10M x 10 rounds)\n"
+text lbl_fm_var "fastmod_u32_var     ns="
+text lbl_hw_rem_var "hw_rem_u32_var      ns="
+text lbl_fm_const "fastmod_u32_const   ns="
+text lbl_fd_const "fastdiv_u32_const   ns="
+text lbl_hw_div_const "hw_div_u32_const    ns="
+text lbl_fmd_const "fastmoddiv_u32      ns="
+text lbl_mask "bitmask_u32         ns="
+text lbl_chk " checksum="
+text lbl_mismatch "CHECKSUM MISMATCH\n"
+
+fn print_bench lbl view uchar * ns ulong chk ulong to void
+  puts_out lbl
+  put_u64 ns
+  puts_out lbl_chk
+  put_u64 chk
+  puts_out msg_nl
+end
+
+fn main to int
+  if has_selftest
+    ret run_selftest
+  end
+
+  fill_inputs
+  puts_out lbl_hdr
+
+  m_var = compute_m_u32 VAR_MOD
+  m_const = compute_m_u32 CONST_MOD
+  mhi_const = shr m_const 32
+  mlo_const = and m_const U32_MASK
+
+  best_fm_var = U64_MAX
+  chk_fm_var = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_fastmod_u32_pass m_var VAR_MOD
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_fm_var
+      best_fm_var = dt
+    end
+    chk_fm_var = s
+  end
+
+  best_hw_rem = U64_MAX
+  chk_hw_rem = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_hw_rem_u32_pass VAR_MOD
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_hw_rem
+      best_hw_rem = dt
+    end
+    chk_hw_rem = s
+  end
+
+  if ne chk_fm_var chk_hw_rem
+    puts_out lbl_mismatch
+    flush_out
+    ret 2
+  end
+
+  best_fm_const = U64_MAX
+  chk_fm_const = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_fastmod_u32_pass m_const CONST_MOD
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_fm_const
+      best_fm_const = dt
+    end
+    chk_fm_const = s
+  end
+
+  best_fd_const = U64_MAX
+  chk_fd_const = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_fastdiv_u32_pass mhi_const mlo_const
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_fd_const
+      best_fd_const = dt
+    end
+    chk_fd_const = s
+  end
+
+  best_hw_div = U64_MAX
+  chk_hw_div = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_hw_div_u32_pass CONST_MOD
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_hw_div
+      best_hw_div = dt
+    end
+    chk_hw_div = s
+  end
+
+  if ne chk_fd_const chk_hw_div
+    puts_out lbl_mismatch
+    flush_out
+    ret 3
+  end
+
+  best_fmd = U64_MAX
+  chk_fmd = ulong 0
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_fastmoddiv_u32_pass m_const mhi_const mlo_const CONST_MOD
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_fmd
+      best_fmd = dt
+    end
+    chk_fmd = s
+  end
+
+  if ne chk_fmd add chk_fm_const chk_fd_const
+    puts_out lbl_mismatch
+    flush_out
+    ret 4
+  end
+
+  best_mask = U64_MAX
+  chk_mask = ulong 0
+  mask = ulong 1048575
+  for r ulong REPS
+    t0 = monons
+    s = ulong 0
+    for k ulong N_ROUNDS
+      s = add s bench_mask_u32_pass mask
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_mask
+      best_mask = dt
+    end
+    chk_mask = s
+  end
+
+  print_bench lbl_fm_var best_fm_var chk_fm_var
+  print_bench lbl_hw_rem_var best_hw_rem chk_hw_rem
+  print_bench lbl_fm_const best_fm_const chk_fm_const
+  print_bench lbl_fd_const best_fd_const chk_fd_const
+  print_bench lbl_hw_div_const best_hw_div chk_hw_div
+  print_bench lbl_fmd_const best_fmd chk_fmd
+  print_bench lbl_mask best_mask chk_mask
+  flush_out
+  ret 0
+end

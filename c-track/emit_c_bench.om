@@ -1,0 +1,121 @@
+om2
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Track A (Identical C) pure-Omega benchmark emitter.
+note Emits 5 self-contained C99 benchmark sources to argv[1] (default /tmp/omega-vs-ftlc-c-track)
+note so they can be compiled UNCHANGED by gcc -O3, ftlc --cache=off, and omc --mode c.
+
+text def_dir "/tmp/omega-vs-ftlc-c-track"
+text slash "/"
+text msg_ok "emit_c_bench: emitted 5 Track A C benchmarks\n"
+text msg_err "emit_c_bench: io error\n"
+
+text fn_fastmod "fastmod_bench.c"
+text src_fastmod "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Drake Stapleton <drake@aienos.com>\n// Track A (Identical C): Lemire 32-bit fastmod + fastdiv benchmark.\n#include <stdint.h>\n\nuint64_t mulhi_u64_u32(uint64_t lowbits, uint64_t d) {\n    uint64_t lo = lowbits & 0xFFFFFFFFULL;\n    uint64_t hi = lowbits >> 32;\n    uint64_t p0 = lo * d;\n    uint64_t p1 = hi * d;\n    return (p1 + (p0 >> 32)) >> 32;\n}\n\nuint64_t compute_m_u32(uint64_t d) {\n    return (0xFFFFFFFFFFFFFFFFULL / d) + 1ULL;\n}\n\nuint64_t fastmod_u32(uint64_t a, uint64_t m, uint64_t d) {\n    uint64_t lowbits = m * a;\n    return mulhi_u64_u32(lowbits, d);\n}\n\nuint64_t fastdiv_u32(uint64_t a, uint64_t m) {\n    return mulhi_u64_u32(m, a);\n}\n\nuint64_t run_fastmod(uint64_t iters) {\n    uint64_t d0 = 34124121ULL;\n    uint64_t d1 = 100000007ULL;\n    uint64_t d2 = 65521ULL;\n    uint64_t d3 = 997ULL;\n    uint64_t m0 = compute_m_u32(d0);\n    uint64_t m1 = compute_m_u32(d1);\n    uint64_t m2 = compute_m_u32(d2);\n    uint64_t m3 = compute_m_u32(d3);\n    uint64_t s = 0x9E3779B97F4A7C15ULL;\n    uint64_t acc = 0ULL;\n    for (uint64_t i = 0ULL; i < iters; i++) {\n        s ^= s << 13;\n        s ^= s >> 7;\n        s ^= s << 17;\n        uint64_t a0 = s & 0xFFFFFFFFULL;\n        uint64_t a1 = (s >> 32) & 0xFFFFFFFFULL;\n        uint64_t r0 = fastmod_u32(a0, m0, d0);\n        uint64_t q0 = fastdiv_u32(a0, m0);\n        uint64_t r1 = fastmod_u32(a1, m1, d1);\n        uint64_t r2 = fastmod_u32(a0 ^ r1, m2, d2);\n        uint64_t r3 = fastmod_u32(a1 ^ r0, m3, d3);\n        acc = (acc * 1315423911ULL) ^ (r0 + (q0 << 3) + (r1 << 7) + (r2 << 11) + r3);\n    }\n    return acc;\n}\n\nint main(void) {\n    uint64_t chk = run_fastmod(15000000ULL);\n    uint64_t d = 997ULL;\n    uint64_t m = compute_m_u32(d);\n    uint64_t ok = 1ULL;\n    for (uint64_t v = 0ULL; v < 5000ULL; v++) {\n        uint64_t x = v * 7919ULL + 13ULL;\n        if (fastmod_u32(x, m, d) != (x % d)) {\n            ok = 0ULL;\n        }\n        if (fastdiv_u32(x, m) != (x / d)) {\n            ok = 0ULL;\n        }\n    }\n    if (ok == 0ULL) {\n        return 1;\n    }\n    uint64_t res = (chk ^ (chk >> 32) ^ (chk >> 16) ^ (chk >> 8)) & 255ULL;\n    if (res == 0ULL || res == 1ULL) {\n        res = res + 2ULL;\n    }\n    return (int)res;\n}\n"
+
+text fn_svb "streamvbyte_bench.c"
+text src_svb "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Drake Stapleton <drake@aienos.com>\n// Track A (Identical C): StreamVByte 4-int group tag-pack, encode and decode round-trip.\n#include <stdint.h>\n\nuint64_t code_len(uint64_t v) {\n    if (v < 256ULL) {\n        return 0ULL;\n    } else if (v < 65536ULL) {\n        return 1ULL;\n    } else if (v < 16777216ULL) {\n        return 2ULL;\n    } else {\n        return 3ULL;\n    }\n}\n\nuint64_t mask_for_code(uint64_t c) {\n    if (c == 0ULL) {\n        return 0xFFULL;\n    } else if (c == 1ULL) {\n        return 0xFFFFULL;\n    } else if (c == 2ULL) {\n        return 0xFFFFFFULL;\n    } else {\n        return 0xFFFFFFFFULL;\n    }\n}\n\nuint64_t svb_group_roundtrip(uint64_t v0, uint64_t v1, uint64_t v2, uint64_t v3) {\n    uint64_t c0 = code_len(v0);\n    uint64_t c1 = code_len(v1);\n    uint64_t c2 = code_len(v2);\n    uint64_t c3 = code_len(v3);\n    uint64_t key = c0 | (c1 << 2) | (c2 << 4) | (c3 << 6);\n    uint64_t b0 = (c0 + 1ULL) * 8ULL;\n    uint64_t b2 = (c2 + 1ULL) * 8ULL;\n    uint64_t p0 = v0 | (v1 << b0);\n    uint64_t p1 = v2 | (v3 << b2);\n    uint64_t dc0 = key & 3ULL;\n    uint64_t dc1 = (key >> 2) & 3ULL;\n    uint64_t dc2 = (key >> 4) & 3ULL;\n    uint64_t dc3 = (key >> 6) & 3ULL;\n    uint64_t r0 = p0 & mask_for_code(dc0);\n    uint64_t r1 = (p0 >> ((dc0 + 1ULL) * 8ULL)) & mask_for_code(dc1);\n    uint64_t r2 = p1 & mask_for_code(dc2);\n    uint64_t r3 = (p1 >> ((dc2 + 1ULL) * 8ULL)) & mask_for_code(dc3);\n    if (r0 != v0 || r1 != v1 || r2 != v2 || r3 != v3) {\n        return 0xDEADULL;\n    }\n    uint64_t nbytes = (dc0 + dc1 + dc2 + dc3) + 4ULL;\n    return (key << 24) ^ (nbytes << 16) ^ r0 ^ (r1 << 1) ^ (r2 << 2) ^ (r3 << 3);\n}\n\nint main(void) {\n    uint64_t s = 0x243F6A8885A308D3ULL;\n    uint64_t acc = 0ULL;\n    uint64_t groups = 10000000ULL;\n    for (uint64_t i = 0ULL; i < groups; i++) {\n        s ^= s << 13;\n        s ^= s >> 7;\n        s ^= s << 17;\n        uint64_t sh0 = (s & 3ULL) * 8ULL;\n        uint64_t sh1 = ((s >> 2) & 3ULL) * 8ULL;\n        uint64_t sh2 = ((s >> 4) & 3ULL) * 8ULL;\n        uint64_t sh3 = ((s >> 6) & 3ULL) * 8ULL;\n        uint64_t v0 = (s >> 8) & ((1ULL << (sh0 + 8ULL)) - 1ULL);\n        uint64_t v1 = (s >> 16) & ((1ULL << (sh1 + 8ULL)) - 1ULL);\n        uint64_t v2 = (s >> 24) & ((1ULL << (sh2 + 8ULL)) - 1ULL);\n        uint64_t v3 = (s >> 32) & ((1ULL << (sh3 + 8ULL)) - 1ULL);\n        uint64_t r = svb_group_roundtrip(v0, v1, v2, v3);\n        if (r == 0xDEADULL) {\n            return 1;\n        }\n        acc = (acc * 1099511628211ULL) ^ r;\n    }\n    uint64_t res = (acc ^ (acc >> 32) ^ (acc >> 16) ^ (acc >> 8)) & 255ULL;\n    if (res == 0ULL || res == 1ULL) {\n        res = res + 2ULL;\n    }\n    return (int)res;\n}\n"
+
+text fn_xor "xor_filter_bench.c"
+text src_xor "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Drake Stapleton <drake@aienos.com>\n// Track A (Identical C): Xor8 / Binary Fuse hash, reduce, and 3-probe fingerprint mixing.\n#include <stdint.h>\n\nuint64_t murmur64(uint64_t h) {\n    h ^= h >> 33;\n    h *= 0xFF51AFD7ED558CCDULL;\n    h ^= h >> 33;\n    h *= 0xC4CEB9FE1A85EC53ULL;\n    h ^= h >> 33;\n    return h;\n}\n\nuint64_t rotl64(uint64_t n, uint64_t c) {\n    return (n << c) | (n >> (64ULL - c));\n}\n\nuint64_t reduce32(uint64_t hash32, uint64_t n) {\n    return ((hash32 & 0xFFFFFFFFULL) * n) >> 32;\n}\n\nuint64_t xor_probe(uint64_t key, uint64_t seed, uint64_t block_len) {\n    uint64_t h = murmur64(key + seed);\n    uint64_t fp = (h ^ (h >> 32)) & 255ULL;\n    uint64_t h0 = reduce32(h & 0xFFFFFFFFULL, block_len);\n    uint64_t h1 = reduce32(rotl64(h, 21ULL) & 0xFFFFFFFFULL, block_len) + block_len;\n    uint64_t h2 = reduce32(rotl64(h, 42ULL) & 0xFFFFFFFFULL, block_len) + (block_len * 2ULL);\n    uint64_t f0 = (h0 * 2654435761ULL) & 255ULL;\n    uint64_t f1 = (h1 * 2246822519ULL) & 255ULL;\n    uint64_t f2 = f0 ^ f1 ^ fp;\n    uint64_t recovered = f0 ^ f1 ^ f2;\n    if (recovered != fp) {\n        return 0xDEADULL;\n    }\n    return (h0 ^ (h1 << 1) ^ (h2 << 2)) ^ recovered;\n}\n\nint main(void) {\n    uint64_t seed = 0x1337BEEFCAFEBABEULL;\n    uint64_t block_len = 410000ULL;\n    uint64_t acc = 0ULL;\n    uint64_t keys = 15000000ULL;\n    for (uint64_t k = 0ULL; k < keys; k++) {\n        uint64_t r = xor_probe(k, seed, block_len);\n        if (r == 0xDEADULL) {\n            return 1;\n        }\n        acc = (acc * 1469598103934665603ULL) ^ r;\n    }\n    uint64_t res = (acc ^ (acc >> 32) ^ (acc >> 16) ^ (acc >> 8)) & 255ULL;\n    if (res == 0ULL || res == 1ULL) {\n        res = res + 2ULL;\n    }\n    return (int)res;\n}\n"
+
+text fn_b64 "base64_bench.c"
+text src_b64 "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Drake Stapleton <drake@aienos.com>\n// Track A (Identical C): Base64 encode + strict validating decode round-trip kernel.\n#include <stdint.h>\n\nuint64_t b64_enc6(uint64_t v) {\n    if (v < 26ULL) {\n        return v + 65ULL;\n    } else if (v < 52ULL) {\n        return (v - 26ULL) + 97ULL;\n    } else if (v < 62ULL) {\n        return (v - 52ULL) + 48ULL;\n    } else if (v == 62ULL) {\n        return 43ULL;\n    } else {\n        return 47ULL;\n    }\n}\n\nuint64_t b64_dec6(uint64_t ch) {\n    if (ch >= 65ULL && ch <= 90ULL) {\n        return ch - 65ULL;\n    } else if (ch >= 97ULL && ch <= 122ULL) {\n        return (ch - 97ULL) + 26ULL;\n    } else if (ch >= 48ULL && ch <= 57ULL) {\n        return (ch - 48ULL) + 52ULL;\n    } else if (ch == 43ULL) {\n        return 62ULL;\n    } else if (ch == 47ULL) {\n        return 63ULL;\n    } else {\n        return 255ULL;\n    }\n}\n\nuint64_t b64_roundtrip_3bytes(uint64_t b0, uint64_t b1, uint64_t b2) {\n    uint64_t triple = (b0 << 16) | (b1 << 8) | b2;\n    uint64_t c0 = b64_enc6((triple >> 18) & 63ULL);\n    uint64_t c1 = b64_enc6((triple >> 12) & 63ULL);\n    uint64_t c2 = b64_enc6((triple >> 6) & 63ULL);\n    uint64_t c3 = b64_enc6(triple & 63ULL);\n    uint64_t d0 = b64_dec6(c0);\n    uint64_t d1 = b64_dec6(c1);\n    uint64_t d2 = b64_dec6(c2);\n    uint64_t d3 = b64_dec6(c3);\n    if ((d0 | d1 | d2 | d3) >= 64ULL) {\n        return 0xDEADULL;\n    }\n    uint64_t decoded = (d0 << 18) | (d1 << 12) | (d2 << 6) | d3;\n    if (decoded != triple) {\n        return 0xDEADULL;\n    }\n    return c0 | (c1 << 8) | (c2 << 16) | (c3 << 24);\n}\n\nint main(void) {\n    uint64_t s = 0x9E3779B97F4A7C15ULL;\n    uint64_t acc = 0ULL;\n    uint64_t blocks = 10000000ULL;\n    for (uint64_t i = 0ULL; i < blocks; i++) {\n        s ^= s << 13;\n        s ^= s >> 7;\n        s ^= s << 17;\n        uint64_t b0 = s & 255ULL;\n        uint64_t b1 = (s >> 8) & 255ULL;\n        uint64_t b2 = (s >> 16) & 255ULL;\n        uint64_t enc4 = b64_roundtrip_3bytes(b0, b1, b2);\n        if (enc4 == 0xDEADULL) {\n            return 1;\n        }\n        acc = (acc * 1099511628211ULL) ^ enc4;\n    }\n    uint64_t res = (acc ^ (acc >> 32) ^ (acc >> 16) ^ (acc >> 8)) & 255ULL;\n    if (res == 0ULL || res == 1ULL) {\n        res = res + 2ULL;\n    }\n    return (int)res;\n}\n"
+
+text fn_bmap "bitmap_ops_bench.c"
+text src_bmap "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Drake Stapleton <drake@aienos.com>\n// Track A (Identical C): Roaring bitset container word-level AND/OR/XOR popcount kernel.\n#include <stdint.h>\n\nuint64_t popcnt64(uint64_t x) {\n    x = x - ((x >> 1) & 0x5555555555555555ULL);\n    x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);\n    x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;\n    return (x * 0x0101010101010101ULL) >> 56;\n}\n\nint main(void) {\n    uint64_t sa = 0xD1B54A32D192ED03ULL;\n    uint64_t sb = 0x94D049BB133111EBULL;\n    uint64_t and_card = 0ULL;\n    uint64_t or_card = 0ULL;\n    uint64_t xor_card = 0ULL;\n    uint64_t words = 15000000ULL;\n    for (uint64_t i = 0ULL; i < words; i++) {\n        sa ^= sa << 13;\n        sa ^= sa >> 7;\n        sa ^= sa << 17;\n        sb ^= sb << 7;\n        sb ^= sb >> 9;\n        sb ^= sb << 8;\n        uint64_t w_and = sa & sb;\n        uint64_t w_or = sa | sb;\n        uint64_t w_xor = sa ^ sb;\n        and_card += popcnt64(w_and);\n        or_card += popcnt64(w_or);\n        xor_card += popcnt64(w_xor);\n    }\n    if ((or_card - and_card) != xor_card) {\n        return 1;\n    }\n    uint64_t chk = (and_card * 31ULL) ^ (or_card * 17ULL) ^ xor_card;\n    uint64_t res = (chk ^ (chk >> 32) ^ (chk >> 16) ^ (chk >> 8)) & 255ULL;\n    if (res == 0ULL || res == 1ULL) {\n        res = res + 2ULL;\n    }\n    return (int)res;\n}\n"
+
+global dir_buf uchar 1024
+global path_buf uchar 1536
+
+fn write_all fd int data view uchar * to int
+  pos = ulong 0
+  total = len data
+  while lt pos total bound 100000
+    left = sub total pos
+    k = write fd data pos left
+    if le k long 0
+      ret 1
+    end
+    pos = add pos ulong k
+  end
+  ret 0
+end
+
+fn emit_one dlen ulong fname view uchar * body view uchar * to int
+  flen = len fname
+  if gt add add dlen 1 flen ulong 1500
+    ret 1
+  end
+  for i ulong dlen bound 1024
+    put path_buf i get dir_buf i
+  end
+  put path_buf dlen uchar 47
+  for j ulong flen bound 256
+    put path_buf add add dlen 1 j get fname j
+  end
+  plen = add add dlen 1 flen
+  fd = fopen path_buf 0 plen int 577 int 420
+  if lt fd long 0
+    ret 1
+  end
+  rc = write_all int fd body
+  cl = fclose int fd
+  if ne rc 0
+    ret 1
+  end
+  if lt cl long 0
+    ret 1
+  end
+  ret 0
+end
+
+fn main to int
+  dlen = ulong 0
+  ac = argcnt
+  if gt ac long 1
+    n = argread 1 dir_buf 0 ulong 1000
+    if le n long 0
+      w = write 2 msg_err 0 len msg_err
+      ret 1
+    end
+    dlen = ulong n
+  else
+    dlen = len def_dir
+    for i ulong dlen bound 1024
+      put dir_buf i get def_dir i
+    end
+  end
+
+  mk = makedir dir_buf 0 dlen int 493
+  if lt mk long 0
+    if ne mk long -17
+      w = write 2 msg_err 0 len msg_err
+      ret 1
+    end
+  end
+
+  if ne emit_one dlen fn_fastmod src_fastmod 0
+    w = write 2 msg_err 0 len msg_err
+    ret 1
+  end
+  if ne emit_one dlen fn_svb src_svb 0
+    w = write 2 msg_err 0 len msg_err
+    ret 1
+  end
+  if ne emit_one dlen fn_xor src_xor 0
+    w = write 2 msg_err 0 len msg_err
+    ret 1
+  end
+  if ne emit_one dlen fn_b64 src_b64 0
+    w = write 2 msg_err 0 len msg_err
+    ret 1
+  end
+  if ne emit_one dlen fn_bmap src_bmap 0
+    w = write 2 msg_err 0 len msg_err
+    ret 1
+  end
+
+  w = write 1 msg_ok 0 len msg_ok
+  ret 0
+end

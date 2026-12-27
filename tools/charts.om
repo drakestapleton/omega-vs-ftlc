@@ -1,0 +1,1403 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure seeded Omega 2.1.0 SVG benchmark chart generator
+om2
+
+global inbuf uchar 262144
+global inlen ulong 1
+global outbuf uchar 524288
+global outlen ulong 1
+global pbuf uchar 1024
+global pbuf2 uchar 1024
+global nbuf uchar 64
+
+global cfg_mode ulong 1
+global cfg_nser ulong 1
+global cfg_nrows ulong 1
+global cfg_max1 long 1
+global cfg_max2 long 1
+global cfg_ref long 1
+
+global meta_off ulong 16
+global meta_len ulong 16
+global ser_noff ulong 4
+global ser_nlen ulong 4
+global ser_coff ulong 4
+global ser_clen ulong 4
+
+global row_coff ulong 32
+global row_clen ulong 32
+global row_sidx ulong 32
+global cell_val long 128
+global cell_loff ulong 128
+global cell_llen ulong 128
+
+global f_off ulong 16
+global f_len ulong 16
+global f_cnt ulong 1
+
+text t_usage "usage: charts | charts --selftest | charts render <in.tsv> <out.svg>\n"
+text t_st_ok "SELFTEST PASS (6/6)\n"
+text t_st_fail "SELFTEST FAIL\n"
+text t_batch_ok "CHARTS PASS (5/5)\n"
+text t_err_open "charts: failed to open input file\n"
+text t_err_parse "charts: failed to parse tsv\n"
+text t_err_write "charts: failed to write output svg\n"
+
+text t_in_1 "charts/data/compile_speedup.tsv"
+text t_out_1 "charts/compile_speedup.svg"
+text t_in_2 "charts/data/self_build_throughput.tsv"
+text t_out_2 "charts/self_build_throughput.svg"
+text t_in_3 "charts/data/runtime_vs_gcc.tsv"
+text t_out_3 "charts/runtime_vs_gcc.svg"
+text t_in_4 "charts/data/imac_vs_cloud.tsv"
+text t_out_4 "charts/imac_vs_cloud.svg"
+text t_in_5 "charts/data/test_pass_rate.tsv"
+text t_out_5 "charts/test_pass_rate.svg"
+
+text t_flag_st "--selftest"
+text t_cmd_render "render"
+
+text t_dir_type "#type"
+text t_dir_eye "#eyebrow"
+text t_dir_title "#title"
+text t_dir_sub "#subtitle"
+text t_dir_foot "#footnote"
+text t_dir_u1 "#unit"
+text t_dir_u2 "#unit2"
+text t_dir_p1 "#panel1"
+text t_dir_p2 "#panel2"
+text t_dir_m1 "#max"
+text t_dir_m2 "#max2"
+text t_dir_ref "#ref"
+text t_dir_ser "#series"
+text t_val_dual "dual"
+text t_val_hbar "hbar"
+
+text t_amp "&amp;"
+text t_lt "&lt;"
+text t_gt "&gt;"
+text t_quot "&quot;"
+
+text t_def_c0 "#3987e5"
+text t_def_c1 "#d95926"
+text t_def_c2 "#199e70"
+text t_def_c3 "#c98500"
+
+text t_svg_open "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 "
+text t_svg_w_h "\" width=\""
+text t_svg_h_a "\" height=\""
+text t_svg_open2 "\" role=\"img\">\n"
+text t_svg_style "<style>\n.sans { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }\n.mono { font-family: \"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }\n</style>\n"
+text t_svg_close "</svg>\n"
+
+text t_bg_a "<rect x=\"0\" y=\"0\" width=\""
+text t_bg_b "\" height=\""
+text t_bg_c "\" fill=\"#0a0a0f\"/>\n"
+text t_card_a "<rect x=\"16\" y=\"16\" width=\""
+text t_card_b "\" height=\""
+text t_card_c "\" rx=\"12\" fill=\"#14141f\" stroke=\"#262638\" stroke-width=\"1\"/>\n"
+
+text t_eye_a "<text x=\"44\" y=\"50\" class=\"mono\" font-size=\"11\" font-weight=\"600\" letter-spacing=\"2\" fill=\"#63b3ed\">"
+text t_txt_end "</text>\n"
+text t_tit_a "<text x=\"44\" y=\"80\" class=\"sans\" font-size=\"22\" font-weight=\"700\" fill=\"#ffffff\">"
+text t_sub_a "<text x=\"44\" y=\"103\" class=\"sans\" font-size=\"13\" fill=\"#9ca3af\">"
+text t_foot_a "<text x=\"44\" y=\""
+text t_foot_b "\" class=\"mono\" font-size=\"11\" fill=\"#71718a\">"
+
+text t_leg_ra "<rect x=\""
+text t_leg_rb "\" y=\""
+text t_leg_rc "\" width=\"12\" height=\"12\" rx=\"3\" fill=\""
+text t_leg_rd "\"/>\n"
+text t_leg_ta "<text x=\""
+text t_leg_tb "\" y=\""
+text t_leg_tc "\" class=\"sans\" font-size=\"12\" font-weight=\"500\" fill=\"#e2e8f0\">"
+
+text t_grid_a "<line x1=\""
+text t_grid_b "\" y1=\""
+text t_grid_c "\" x2=\""
+text t_grid_d "\" y2=\""
+text t_grid_e "\" stroke=\"#242438\" stroke-width=\"1\" stroke-dasharray=\"3,3\"/>\n"
+text t_axis_e "\" stroke=\"#363652\" stroke-width=\"1\"/>\n"
+
+text t_tick_a "<text x=\""
+text t_tick_b "\" y=\""
+text t_tick_c "\" text-anchor=\"middle\" class=\"mono\" font-size=\"11\" fill=\"#8b92a8\">"
+
+text t_ref_a "<line x1=\""
+text t_ref_b "\" y1=\""
+text t_ref_c "\" x2=\""
+text t_ref_d "\" y2=\""
+text t_ref_e "\" stroke=\"#63b3ed\" stroke-width=\"1.5\" stroke-dasharray=\"5,4\"/>\n"
+text t_ref_ta "<text x=\""
+text t_ref_tb "\" y=\""
+text t_ref_tc "\" text-anchor=\"middle\" class=\"mono\" font-size=\"10\" font-weight=\"600\" fill=\"#63b3ed\">"
+
+text t_cat_a "<text x=\""
+text t_cat_b "\" y=\""
+text t_cat_c "\" text-anchor=\"end\" class=\"sans\" font-size=\"13\" font-weight=\"500\" fill=\"#e5e7eb\">"
+
+text t_bar_a "<rect x=\""
+text t_bar_b "\" y=\""
+text t_bar_c "\" width=\""
+text t_bar_d "\" height=\""
+text t_bar_e "\" rx=\"4\" fill=\""
+text t_bar_f "\"/>\n"
+
+text t_na_a "<rect x=\""
+text t_na_b "\" y=\""
+text t_na_c "\" width=\"44\" height=\""
+text t_na_d "\" rx=\"3\" fill=\"none\" stroke=\"#4b5563\" stroke-width=\"1\" stroke-dasharray=\"3,2\"/>\n"
+
+text t_val_a "<text x=\""
+text t_val_b "\" y=\""
+text t_val_c "\" class=\"mono\" font-size=\"11\" font-weight=\"500\" fill=\"#d1d5db\">"
+text t_na_txt "N/A"
+
+text t_ptit_a "<text x=\""
+text t_ptit_b "\" y=\""
+text t_ptit_c "\" class=\"sans\" font-size=\"13\" font-weight=\"600\" fill=\"#cbd5e1\">"
+
+text t_unit_a "<text x=\""
+text t_unit_b "\" y=\""
+text t_unit_c "\" text-anchor=\"end\" class=\"mono\" font-size=\"11\" fill=\"#8b92a8\">"
+
+text t_sep_a "<line x1=\"44\" y1=\""
+text t_sep_b "\" x2=\""
+text t_sep_c "\" y2=\""
+text t_sep_d "\" stroke=\"#1f1f30\" stroke-width=\"1\"/>\n"
+
+text t_st_hbar "#type\thbar\n#eyebrow\tSELFTEST HBAR\n#title\tSample &amp; <Test> \"Chart\"\n#subtitle\tHigher is faster\n#unit\tx vs GCC -O3\n#footnote\tVerified 2026-12-27\n#ref\t1.00\tGCC -O3 (1.00x)\n#series\tOmega 2.1\t#3987e5\tFTLC\t#d95926\nfast_float\t1.42\t1.42x\t0.73\t0.73x\nCRoaring\t1.15\t1.15x\tNA\tN/A\n"
+text t_st_dual "#type\tdual\n#eyebrow\tSELFTEST DUAL\n#title\tSelf-Build Throughput & Peak RSS\n#subtitle\tSingle-core comparison\n#panel1\tThroughput (LOC/s, higher is better)\n#panel2\tPeak RSS (MB, lower is better)\n#unit\tLOC/s\n#unit2\tMB\n#footnote\tVerified 2026-12-27\n#series\tOmega 2.1\t#3987e5\tFTLC\t#d95926\tGCC -O3\t#199e70\nOmega 2.1\t0\t165000\t165,000 LOC/s\t14.2\t14.2 MB\nFTLC\t1\t19300\t19,300 LOC/s\t1440\t1,440 MB\nGCC -O3\t2\t466\t466 LOC/s\t6930\t6,930 MB\n"
+text t_st_bad "#type\thbar\n#title\tEmpty\n"
+
+text t_chk_svg "<svg "
+text t_chk_end "</svg>"
+text t_chk_rect "<rect "
+text t_chk_line "<line "
+text t_chk_esc "Sample &amp;amp; &lt;Test&gt; &quot;Chart&quot;"
+text t_chk_na "N/A"
+text t_chk_p2 "Peak RSS (MB, lower is better)"
+
+fn ob_reset to void
+put outlen 0 ulong 0
+end
+
+fn ob_put b uchar to void
+p = get outlen 0
+if lt p ulong 524288
+put outbuf p b
+put outlen 0 add p 1
+end
+end
+
+fn ob_str s view uchar * to void
+n = len s
+i = ulong 0
+while lt i n bound 65536
+ob_put get s i
+i = add i 1
+end
+end
+
+fn ob_in off ulong n ulong to void
+i = ulong 0
+while lt i n bound 65536
+pos = add off i
+if lt pos ulong 262144
+ob_put get inbuf pos
+end
+i = add i 1
+end
+end
+
+fn ob_xml_in off ulong n ulong to void
+i = ulong 0
+while lt i n bound 65536
+pos = add off i
+if lt pos ulong 262144
+c = get inbuf pos
+if eq c uchar 38
+ob_str t_amp
+else
+if eq c uchar 60
+ob_str t_lt
+else
+if eq c uchar 62
+ob_str t_gt
+else
+if eq c uchar 34
+ob_str t_quot
+else
+ob_put c
+end
+end
+end
+end
+end
+i = add i 1
+end
+end
+
+fn ob_u64 v ulong to void
+if eq v ulong 0
+ob_put uchar 48
+ret
+end
+cnt = ulong 0
+cur = v
+while gt cur ulong 0 bound 32
+d = rem cur ulong 10
+put nbuf cnt uchar add ulong 48 d
+cnt = add cnt 1
+cur = div cur ulong 10
+end
+while gt cnt ulong 0 bound 32
+cnt = sub cnt 1
+ob_put get nbuf cnt
+end
+end
+
+fn ob_i64 v long to void
+if lt v long 0
+ob_put uchar 45
+nv = sub long 0 v
+ob_u64 ulong nv
+ret
+end
+ob_u64 ulong v
+end
+
+fn ob_fp2 v long to void
+if lt v long 0
+ob_put uchar 45
+v = sub long 0 v
+end
+whole = div v long 100
+frac = rem v long 100
+ob_u64 ulong whole
+if eq frac long 0
+ret
+end
+ob_put uchar 46
+d1 = div frac long 10
+d2 = rem frac long 10
+ob_put uchar add long 48 d1
+if ne d2 long 0
+ob_put uchar add long 48 d2
+end
+end
+
+fn ob_ser_color sidx ulong to void
+if lt sidx ulong 4
+cl = get ser_clen sidx
+if gt cl ulong 0
+ob_in get ser_coff sidx cl
+ret
+end
+end
+if eq sidx ulong 0
+ob_str t_def_c0
+ret
+end
+if eq sidx ulong 1
+ob_str t_def_c1
+ret
+end
+if eq sidx ulong 2
+ob_str t_def_c2
+ret
+end
+ob_str t_def_c3
+end
+
+fn eq_in_txt off ulong n ulong pat view uchar * to bool
+pn = len pat
+if ne n pn
+ret false
+end
+i = ulong 0
+while lt i n bound 4096
+pos = add off i
+if ge pos ulong 262144
+ret false
+end
+if ne get inbuf pos get pat i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn eq_pbuf_txt n ulong pat view uchar * to bool
+pn = len pat
+if ne n pn
+ret false
+end
+i = ulong 0
+while lt i n bound 1024
+if ne get pbuf i get pat i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn parse_fp off ulong n ulong to long
+if eq n ulong 0
+ret long -2
+end
+c0 = get inbuf off
+if eq c0 uchar 78
+ret long -1
+end
+if eq c0 uchar 110
+ret long -1
+end
+if eq n ulong 1
+if eq c0 uchar 45
+ret long -1
+end
+end
+i = ulong 0
+whole = long 0
+frac = long 0
+fscale = long 10
+seen_dot = false
+seen_dig = false
+while lt i n bound 64
+pos = add off i
+c = get inbuf pos
+if eq c uchar 46
+if seen_dot
+ret long -2
+end
+seen_dot = true
+else
+if and ge c uchar 48 le c uchar 57
+seen_dig = true
+dig = long sub c uchar 48
+if not seen_dot
+whole = add mul whole long 10 dig
+else
+if gt fscale long 0
+frac = add frac mul dig fscale
+fscale = div fscale long 10
+end
+end
+else
+ret long -2
+end
+end
+i = add i 1
+end
+if not seen_dig
+ret long -2
+end
+ret add mul whole long 100 frac
+end
+
+fn nice_max raw long to long
+if le raw long 0
+ret long 100
+end
+p10 = long 1
+while lt mul p10 long 10 raw bound 20
+p10 = mul p10 long 10
+end
+if le raw p10
+ret p10
+end
+c2 = mul p10 long 2
+if le raw c2
+ret c2
+end
+c25 = div mul p10 long 5 long 2
+if le raw c25
+ret c25
+end
+c5 = mul p10 long 5
+if le raw c5
+ret c5
+end
+c8 = mul p10 long 8
+if le raw c8
+ret c8
+end
+ret mul p10 long 10
+end
+
+fn reset_chart to void
+put cfg_mode 0 ulong 0
+put cfg_nser 0 ulong 0
+put cfg_nrows 0 ulong 0
+put cfg_max1 0 long 0
+put cfg_max2 0 long 0
+put cfg_ref 0 long -1
+for i ulong 16
+put meta_off i ulong 0
+put meta_len i ulong 0
+end
+for i ulong 4
+put ser_noff i ulong 0
+put ser_nlen i ulong 0
+put ser_coff i ulong 0
+put ser_clen i ulong 0
+end
+for i ulong 32
+put row_coff i ulong 0
+put row_clen i ulong 0
+put row_sidx i ulong 0
+end
+for i ulong 128
+put cell_val i long -1
+put cell_loff i ulong 0
+put cell_llen i ulong 0
+end
+end
+
+fn split_fields lstart ulong lend ulong to void
+put f_cnt 0 ulong 0
+cur = lstart
+cnt = ulong 0
+while le cur lend bound 65536
+st = cur
+while lt cur lend bound 65536
+if eq get inbuf cur uchar 9
+break
+end
+cur = add cur 1
+end
+if lt cnt ulong 16
+put f_off cnt st
+put f_len cnt sub cur st
+cnt = add cnt 1
+end
+if ge cur lend
+break
+end
+cur = add cur 1
+end
+put f_cnt 0 cnt
+end
+
+fn set_meta idx ulong fi ulong to void
+if lt fi get f_cnt 0
+put meta_off idx get f_off fi
+put meta_len idx get f_len fi
+end
+end
+
+fn handle_dir to void
+koff = get f_off 0
+klen = get f_len 0
+fc = get f_cnt 0
+if eq_in_txt koff klen t_dir_type
+if gt fc ulong 1
+if eq_in_txt get f_off 1 get f_len 1 t_val_dual
+put cfg_mode 0 ulong 1
+else
+put cfg_mode 0 ulong 0
+end
+end
+ret
+end
+if eq_in_txt koff klen t_dir_eye
+set_meta ulong 0 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_title
+set_meta ulong 1 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_sub
+set_meta ulong 2 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_foot
+set_meta ulong 3 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_u1
+set_meta ulong 4 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_u2
+set_meta ulong 5 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_p1
+set_meta ulong 6 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_p2
+set_meta ulong 7 ulong 1
+ret
+end
+if eq_in_txt koff klen t_dir_m1
+if gt fc ulong 1
+put cfg_max1 0 parse_fp get f_off 1 get f_len 1
+end
+ret
+end
+if eq_in_txt koff klen t_dir_m2
+if gt fc ulong 1
+put cfg_max2 0 parse_fp get f_off 1 get f_len 1
+end
+ret
+end
+if eq_in_txt koff klen t_dir_ref
+if gt fc ulong 1
+put cfg_ref 0 parse_fp get f_off 1 get f_len 1
+end
+if gt fc ulong 2
+set_meta ulong 8 ulong 2
+end
+ret
+end
+if eq_in_txt koff klen t_dir_ser
+s = ulong 0
+fi = ulong 1
+while lt s ulong 4 bound 8
+if ge add fi ulong 1 fc
+break
+end
+put ser_noff s get f_off fi
+put ser_nlen s get f_len fi
+put ser_coff s get f_off add fi ulong 1
+put ser_clen s get f_len add fi ulong 1
+s = add s 1
+fi = add fi ulong 2
+end
+put cfg_nser 0 s
+ret
+end
+end
+
+fn handle_row to void
+r = get cfg_nrows 0
+if ge r ulong 32
+ret
+end
+fc = get f_cnt 0
+if lt fc ulong 3
+ret
+end
+put row_coff r get f_off 0
+put row_clen r get f_len 0
+mode = get cfg_mode 0
+base = mul r ulong 4
+if eq mode ulong 1
+if lt fc ulong 6
+ret
+end
+si = parse_fp get f_off 1 get f_len 1
+if ge si long 0
+put row_sidx r div ulong si ulong 100
+else
+put row_sidx r ulong 0
+end
+put cell_val base parse_fp get f_off 2 get f_len 2
+put cell_loff base get f_off 3
+put cell_llen base get f_len 3
+c1 = add base ulong 1
+put cell_val c1 parse_fp get f_off 4 get f_len 4
+put cell_loff c1 get f_off 5
+put cell_llen c1 get f_len 5
+put cfg_nrows 0 add r 1
+ret
+end
+nser = get cfg_nser 0
+if eq nser ulong 0
+nser = div sub fc ulong 1 ulong 2
+if gt nser ulong 4
+nser = ulong 4
+end
+put cfg_nser 0 nser
+end
+s = ulong 0
+while lt s nser bound 8
+fi = add ulong 1 mul s ulong 2
+ci = add base s
+if lt add fi ulong 1 fc
+put cell_val ci parse_fp get f_off fi get f_len fi
+put cell_loff ci get f_off add fi ulong 1
+put cell_llen ci get f_len add fi ulong 1
+else
+put cell_val ci long -1
+end
+s = add s 1
+end
+put cfg_nrows 0 add r 1
+end
+
+fn parse_tsv to int
+reset_chart
+total = get inlen 0
+if eq total ulong 0
+ret 1
+end
+pos = ulong 0
+while lt pos total bound 262144
+lstart = pos
+while lt pos total bound 262144
+if eq get inbuf pos uchar 10
+break
+end
+pos = add pos 1
+end
+lend = pos
+if gt lend lstart
+prev = sub lend 1
+if eq get inbuf prev uchar 13
+lend = prev
+end
+end
+if lt pos total
+pos = add pos 1
+end
+if gt lend lstart
+split_fields lstart lend
+if gt get f_cnt 0 ulong 0
+if eq get inbuf lstart uchar 35
+handle_dir
+else
+handle_row
+end
+end
+end
+end
+if eq get cfg_nrows 0 ulong 0
+ret 2
+end
+ret 0
+end
+
+fn emit_header w ulong h ulong to void
+ob_str t_svg_open
+ob_u64 w
+ob_put uchar 32
+ob_u64 h
+ob_str t_svg_w_h
+ob_u64 w
+ob_str t_svg_h_a
+ob_u64 h
+ob_str t_svg_open2
+ob_str t_svg_style
+ob_str t_bg_a
+ob_u64 w
+ob_str t_bg_b
+ob_u64 h
+ob_str t_bg_c
+ob_str t_card_a
+ob_u64 sub w ulong 32
+ob_str t_card_b
+ob_u64 sub h ulong 32
+ob_str t_card_c
+if gt get meta_len 0 ulong 0
+ob_str t_eye_a
+ob_xml_in get meta_off 0 get meta_len 0
+ob_str t_txt_end
+end
+if gt get meta_len 1 ulong 0
+ob_str t_tit_a
+ob_xml_in get meta_off 1 get meta_len 1
+ob_str t_txt_end
+end
+if gt get meta_len 2 ulong 0
+ob_str t_sub_a
+ob_xml_in get meta_off 2 get meta_len 2
+ob_str t_txt_end
+end
+end
+
+fn emit_legend y ulong to void
+nser = get cfg_nser 0
+x = ulong 44
+s = ulong 0
+while lt s nser bound 8
+nl = get ser_nlen s
+if gt nl ulong 0
+ob_str t_leg_ra
+ob_u64 x
+ob_str t_leg_rb
+ob_u64 sub y ulong 10
+ob_str t_leg_rc
+ob_ser_color s
+ob_str t_leg_rd
+ob_str t_leg_ta
+ob_u64 add x ulong 18
+ob_str t_leg_tb
+ob_u64 y
+ob_str t_leg_tc
+ob_xml_in get ser_noff s nl
+ob_str t_txt_end
+x = add x add ulong 44 mul nl ulong 7
+end
+s = add s 1
+end
+end
+
+fn emit_footer h ulong to void
+if gt get meta_len 3 ulong 0
+ob_str t_foot_a
+ob_u64 sub h ulong 30
+ob_str t_foot_b
+ob_xml_in get meta_off 3 get meta_len 3
+ob_str t_txt_end
+end
+ob_str t_svg_close
+end
+
+fn ob_tick v long to void
+if ge v long 1000000
+if eq rem v long 100000 long 0
+ob_u64 ulong div v long 100000
+ob_put uchar 107
+ret
+end
+end
+ob_fp2 v
+end
+
+fn emit_grid px ulong pw ulong py ulong ph ulong maxv long to void
+for t ulong 6
+gx = add px div mul pw t ulong 5
+ob_str t_grid_a
+ob_u64 gx
+ob_str t_grid_b
+ob_u64 py
+ob_str t_grid_c
+ob_u64 gx
+ob_str t_grid_d
+ob_u64 add py ph
+if eq t ulong 0
+ob_str t_axis_e
+else
+ob_str t_grid_e
+end
+tv = div mul maxv long t long 5
+ob_str t_tick_a
+ob_u64 gx
+ob_str t_tick_b
+ob_u64 add add py ph ulong 18
+ob_str t_tick_c
+ob_tick tv
+ob_str t_txt_end
+end
+end
+
+fn scale_bw val long maxv long pw ulong to ulong
+if le val long 0
+ret ulong 0
+end
+if le maxv long 0
+ret ulong 4
+end
+num = mul ulong val pw
+bw = div num ulong maxv
+if gt bw pw
+bw = pw
+end
+if lt bw ulong 4
+bw = ulong 4
+end
+ret bw
+end
+
+fn max_hbar_val to long
+mx = long 0
+nr = get cfg_nrows 0
+ns = get cfg_nser 0
+r = ulong 0
+while lt r nr bound 64
+s = ulong 0
+while lt s ns bound 8
+v = get cell_val add mul r ulong 4 s
+if gt v mx
+mx = v
+end
+s = add s 1
+end
+r = add r 1
+end
+rv = get cfg_ref 0
+if gt rv mx
+mx = rv
+end
+ret mx
+end
+
+fn emit_hbar_row r ulong px ulong pw ulong y ulong bh ulong to void
+ns = get cfg_nser 0
+bgap = ulong 5
+gheight = sub mul ns add bh bgap bgap
+midy = add add y div gheight ulong 2 ulong 5
+ob_str t_cat_a
+ob_u64 sub px ulong 14
+ob_str t_cat_b
+ob_u64 midy
+ob_str t_cat_c
+ob_xml_in get row_coff r get row_clen r
+ob_str t_txt_end
+maxv = get cfg_max1 0
+s = ulong 0
+while lt s ns bound 8
+by = add y mul s add bh bgap
+ci = add mul r ulong 4 s
+v = get cell_val ci
+ll = get cell_llen ci
+if lt v long 0
+ob_str t_na_a
+ob_u64 px
+ob_str t_na_b
+ob_u64 by
+ob_str t_na_c
+ob_u64 bh
+ob_str t_na_d
+ob_str t_val_a
+ob_u64 add px ulong 52
+ob_str t_val_b
+ob_u64 add add by div bh ulong 2 ulong 4
+ob_str t_val_c
+if gt ll ulong 0
+ob_xml_in get cell_loff ci ll
+else
+ob_str t_na_txt
+end
+ob_str t_txt_end
+else
+bw = scale_bw v maxv pw
+if gt bw ulong 0
+ob_str t_bar_a
+ob_u64 px
+ob_str t_bar_b
+ob_u64 by
+ob_str t_bar_c
+ob_u64 bw
+ob_str t_bar_d
+ob_u64 bh
+ob_str t_bar_e
+ob_ser_color s
+ob_str t_bar_f
+end
+ob_str t_val_a
+ob_u64 add add px bw ulong 8
+ob_str t_val_b
+ob_u64 add add by div bh ulong 2 ulong 4
+ob_str t_val_c
+if gt ll ulong 0
+ob_xml_in get cell_loff ci ll
+else
+ob_fp2 v
+end
+ob_str t_txt_end
+end
+s = add s 1
+end
+end
+
+fn render_hbar to void
+ob_reset
+nr = get cfg_nrows 0
+ns = get cfg_nser 0
+if eq ns ulong 0
+ns = ulong 1
+end
+bh = ulong 20
+if ge ns ulong 3
+bh = ulong 16
+end
+bgap = ulong 5
+rstep = add mul ns add bh bgap ulong 16
+py = ulong 156
+ph = add mul nr rstep ulong 12
+w = ulong 1040
+h = add add py ph ulong 78
+px = ulong 245
+pw = ulong 580
+
+mx = get cfg_max1 0
+if le mx long 0
+mx = nice_max max_hbar_val
+put cfg_max1 0 mx
+end
+
+emit_header w h
+emit_legend ulong 132
+if gt get meta_len 4 ulong 0
+ob_str t_unit_a
+ob_u64 sub w ulong 44
+ob_str t_unit_b
+ob_u64 ulong 132
+ob_str t_unit_c
+ob_xml_in get meta_off 4 get meta_len 4
+ob_str t_txt_end
+end
+emit_grid px pw py ph mx
+
+r = ulong 0
+while lt r nr bound 64
+ry = add add py ulong 10 mul r rstep
+if gt r ulong 0
+sy = sub ry ulong 9
+ob_str t_sep_a
+ob_u64 sy
+ob_str t_sep_b
+ob_u64 sub w ulong 44
+ob_str t_sep_c
+ob_u64 sy
+ob_str t_sep_d
+end
+emit_hbar_row r px pw ry bh
+r = add r 1
+end
+
+rv = get cfg_ref 0
+if ge rv long 0
+if le rv mx
+rx = add px div mul ulong rv pw ulong mx
+ob_str t_ref_a
+ob_u64 rx
+ob_str t_ref_b
+ob_u64 sub py ulong 4
+ob_str t_ref_c
+ob_u64 rx
+ob_str t_ref_d
+ob_u64 add py ph
+ob_str t_ref_e
+if gt get meta_len 8 ulong 0
+ob_str t_ref_ta
+ob_u64 rx
+ob_str t_ref_tb
+ob_u64 sub py ulong 8
+ob_str t_ref_tc
+ob_xml_in get meta_off 8 get meta_len 8
+ob_str t_txt_end
+end
+end
+end
+
+emit_footer h
+end
+
+fn max_dual_col col ulong to long
+mx = long 0
+nr = get cfg_nrows 0
+r = ulong 0
+while lt r nr bound 64
+v = get cell_val add mul r ulong 4 col
+if gt v mx
+mx = v
+end
+r = add r 1
+end
+ret mx
+end
+
+fn emit_dual_bar r ulong col ulong px ulong pw ulong y ulong bh ulong maxv long to void
+ci = add mul r ulong 4 col
+v = get cell_val ci
+ll = get cell_llen ci
+si = get row_sidx r
+if lt v long 0
+ob_str t_na_a
+ob_u64 px
+ob_str t_na_b
+ob_u64 y
+ob_str t_na_c
+ob_u64 bh
+ob_str t_na_d
+ob_str t_val_a
+ob_u64 add px ulong 52
+ob_str t_val_b
+ob_u64 add add y div bh ulong 2 ulong 4
+ob_str t_val_c
+if gt ll ulong 0
+ob_xml_in get cell_loff ci ll
+else
+ob_str t_na_txt
+end
+ob_str t_txt_end
+ret
+end
+bw = scale_bw v maxv pw
+if gt bw ulong 0
+ob_str t_bar_a
+ob_u64 px
+ob_str t_bar_b
+ob_u64 y
+ob_str t_bar_c
+ob_u64 bw
+ob_str t_bar_d
+ob_u64 bh
+ob_str t_bar_e
+ob_ser_color si
+ob_str t_bar_f
+end
+ob_str t_val_a
+ob_u64 add add px bw ulong 8
+ob_str t_val_b
+ob_u64 add add y div bh ulong 2 ulong 4
+ob_str t_val_c
+if gt ll ulong 0
+ob_xml_in get cell_loff ci ll
+else
+ob_fp2 v
+end
+ob_str t_txt_end
+end
+
+fn render_dual to void
+ob_reset
+nr = get cfg_nrows 0
+bh = ulong 24
+rstep = ulong 44
+py = ulong 174
+ph = add mul nr rstep ulong 14
+w = ulong 1140
+h = add add py ph ulong 78
+p1x = ulong 225
+p1w = ulong 290
+p2x = ulong 685
+p2w = ulong 270
+
+m1 = get cfg_max1 0
+if le m1 long 0
+m1 = nice_max max_dual_col ulong 0
+put cfg_max1 0 m1
+end
+m2 = get cfg_max2 0
+if le m2 long 0
+m2 = nice_max max_dual_col ulong 1
+put cfg_max2 0 m2
+end
+
+emit_header w h
+emit_legend ulong 132
+
+if gt get meta_len 6 ulong 0
+ob_str t_ptit_a
+ob_u64 p1x
+ob_str t_ptit_b
+ob_u64 sub py ulong 14
+ob_str t_ptit_c
+ob_xml_in get meta_off 6 get meta_len 6
+ob_str t_txt_end
+end
+if gt get meta_len 7 ulong 0
+ob_str t_ptit_a
+ob_u64 p2x
+ob_str t_ptit_b
+ob_u64 sub py ulong 14
+ob_str t_ptit_c
+ob_xml_in get meta_off 7 get meta_len 7
+ob_str t_txt_end
+end
+
+emit_grid p1x p1w py ph m1
+emit_grid p2x p2w py ph m2
+
+r = ulong 0
+while lt r nr bound 64
+ry = add add py ulong 12 mul r rstep
+if gt r ulong 0
+sy = sub ry ulong 10
+ob_str t_sep_a
+ob_u64 sy
+ob_str t_sep_b
+ob_u64 sub w ulong 44
+ob_str t_sep_c
+ob_u64 sy
+ob_str t_sep_d
+end
+ob_str t_cat_a
+ob_u64 sub p1x ulong 14
+ob_str t_cat_b
+ob_u64 add ry ulong 16
+ob_str t_cat_c
+ob_xml_in get row_coff r get row_clen r
+ob_str t_txt_end
+emit_dual_bar r ulong 0 p1x p1w ry bh m1
+emit_dual_bar r ulong 1 p2x p2w ry bh m2
+r = add r 1
+end
+
+emit_footer h
+end
+
+fn render_current to void
+if eq get cfg_mode 0 ulong 1
+render_dual
+else
+render_hbar
+end
+end
+
+fn read_file_in plen ulong to int
+fd = int fopen pbuf 0 plen 0 0
+if lt fd 0
+ret 1
+end
+tot = ulong 0
+while lt tot ulong 262144 bound 65536
+remn = sub ulong 262144 tot
+k = read fd inbuf tot remn
+if lt k long 0
+c = fclose fd
+ret 2
+end
+if eq k long 0
+break
+end
+tot = add tot ulong k
+end
+c = fclose fd
+put inlen 0 tot
+ret 0
+end
+
+fn write_file_out plen ulong to int
+fd = int fopen pbuf2 0 plen 577 420
+if lt fd 0
+ret 1
+end
+tot = get outlen 0
+off = ulong 0
+while lt off tot bound 65536
+k = write fd outbuf off sub tot off
+if le k long 0
+c = fclose fd
+ret 2
+end
+off = add off ulong k
+end
+c = fclose fd
+ret 0
+end
+
+fn load_text_in s view uchar * to void
+n = len s
+i = ulong 0
+while lt i n bound 65536
+put inbuf i get s i
+i = add i 1
+end
+put inlen 0 n
+end
+
+fn out_contains pat view uchar * to bool
+pn = len pat
+ol = get outlen 0
+if gt pn ol
+ret false
+end
+lim = add sub ol pn ulong 1
+i = ulong 0
+while lt i lim bound 524288
+ok = true
+j = ulong 0
+while lt j pn bound 256
+if ne get outbuf add i j get pat j
+ok = false
+break
+end
+j = add j 1
+end
+if ok
+ret true
+end
+i = add i 1
+end
+ret false
+end
+
+fn run_selftest to int
+note Test 1: parse_fp fixed-point parser
+load_text_in t_st_hbar
+if ne parse_fp ulong 0 ulong 1 long -2
+ret 11
+end
+put inbuf 0 uchar 52
+put inbuf 1 uchar 49
+put inbuf 2 uchar 46
+put inbuf 3 uchar 50
+put inbuf 4 uchar 53
+if ne parse_fp ulong 0 ulong 5 long 4125
+ret 12
+end
+put inbuf 0 uchar 78
+put inbuf 1 uchar 65
+if ne parse_fp ulong 0 ulong 2 long -1
+ret 13
+end
+
+note Test 2: nice_max axis ceiling
+if ne nice_max long 142 long 200
+ret 21
+end
+if ne nice_max long 4120 long 5000
+ret 22
+end
+if ne nice_max long 9850 long 10000
+ret 23
+end
+
+note Test 3 & 4: hbar SVG generation, XML escape, refline, N/A slot
+load_text_in t_st_hbar
+if ne parse_tsv 0
+ret 31
+end
+render_current
+if not out_contains t_chk_svg
+ret 32
+end
+if not out_contains t_chk_end
+ret 33
+end
+if not out_contains t_chk_rect
+ret 34
+end
+if not out_contains t_chk_line
+ret 35
+end
+if not out_contains t_chk_esc
+ret 36
+end
+if not out_contains t_chk_na
+ret 37
+end
+
+note Test 5: dual panel SVG generation
+load_text_in t_st_dual
+if ne parse_tsv 0
+ret 41
+end
+render_current
+if not out_contains t_chk_svg
+ret 42
+end
+if not out_contains t_chk_end
+ret 43
+end
+if not out_contains t_chk_p2
+ret 44
+end
+
+note Test 6: negative control rejects empty dataset
+load_text_in t_st_bad
+if eq parse_tsv 0
+ret 51
+end
+
+w = write 1 t_st_ok 0 len t_st_ok
+ret 0
+end
+
+fn copy_to_pbuf s view uchar * to ulong
+n = len s
+i = ulong 0
+while lt i n bound 1024
+put pbuf i get s i
+i = add i 1
+end
+ret n
+end
+
+fn copy_to_pbuf2 s view uchar * to ulong
+n = len s
+i = ulong 0
+while lt i n bound 1024
+put pbuf2 i get s i
+i = add i 1
+end
+ret n
+end
+
+fn render_pair inpath view uchar * outpath view uchar * to int
+n1 = copy_to_pbuf inpath
+n2 = copy_to_pbuf2 outpath
+if ne read_file_in n1 0
+w = write 2 t_err_open 0 len t_err_open
+ret 3
+end
+if ne parse_tsv 0
+w = write 2 t_err_parse 0 len t_err_parse
+ret 4
+end
+render_current
+if ne write_file_out n2 0
+w = write 2 t_err_write 0 len t_err_write
+ret 5
+end
+ret 0
+end
+
+fn main to int
+ac = argcnt
+if lt ac long 2
+rc = render_pair t_in_1 t_out_1
+if ne rc 0
+ret rc
+end
+rc = render_pair t_in_2 t_out_2
+if ne rc 0
+ret rc
+end
+rc = render_pair t_in_3 t_out_3
+if ne rc 0
+ret rc
+end
+rc = render_pair t_in_4 t_out_4
+if ne rc 0
+ret rc
+end
+rc = render_pair t_in_5 t_out_5
+if ne rc 0
+ret rc
+end
+w = write 1 t_batch_ok 0 len t_batch_ok
+ret 0
+end
+a1 = argread ulong 1 pbuf 0 ulong 1024
+if lt a1 long 0
+ret 2
+end
+if eq_pbuf_txt ulong a1 t_flag_st
+rc = run_selftest
+if ne rc 0
+w = write 2 t_st_fail 0 len t_st_fail
+end
+ret rc
+end
+if eq_pbuf_txt ulong a1 t_cmd_render
+if lt ac long 4
+w = write 2 t_usage 0 len t_usage
+ret 2
+end
+p1 = argread ulong 2 pbuf 0 ulong 1024
+p2 = argread ulong 3 pbuf2 0 ulong 1024
+if or lt p1 long 1 lt p2 long 1
+w = write 2 t_usage 0 len t_usage
+ret 2
+end
+if ne read_file_in ulong p1 0
+w = write 2 t_err_open 0 len t_err_open
+ret 3
+end
+if ne parse_tsv 0
+w = write 2 t_err_parse 0 len t_err_parse
+ret 4
+end
+render_current
+if ne write_file_out ulong p2 0
+w = write 2 t_err_write 0 len t_err_write
+ret 5
+end
+ret 0
+end
+w = write 2 t_usage 0 len t_usage
+ret 2
+end

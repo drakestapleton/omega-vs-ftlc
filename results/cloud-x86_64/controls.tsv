@@ -1,0 +1,5 @@
+control	compiler	kind	compile_rc	run_rc	stdout_sha256	expected	status	notes
+omega_pos_hello	omc-2.1.0-core-x86_64	positive	0	0	853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020	853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020	PASS	hello_x86.om
+omega_neg_invalid	omc-2.1.0-core-x86_64	negative	3	NA	NA	rc=3	PASS	omc: line 3: error 3
+ftlc_pos_hello	ftlc-x64-linux-0.4.28	positive	0	0	853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020	853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020	PASS	puts("hello, world")
+ftlc_neg_invalid	ftlc-x64-linux-0.4.28	negative	1	NA	NA	rc!=0	PASS	bad_ftlc.c:1:20: error: use of undeclared identifier 'nope'

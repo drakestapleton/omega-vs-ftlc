@@ -1,0 +1,34 @@
+library	compiler_mode	status	compile_s_med3	maxrss_kb	bin_bytes	primary_metric	primary_value	primary_unit	secondary_metric	secondary_value	secondary_unit	notes
+croaring	gcc_O3_j1	PASS	5.6754	281508	440280	weather_sept_85/and_cardinality	3621.1	us	census1881/or_successive	264.8	us	best of 3 alternating runs on CPU 5; weather_sept_85/and_successive=3814.1 us; census-income/contains=4169.6 us; sinks match exact
+croaring	gcc_O0_j1	PASS	0.9287	130988	448104	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+croaring	ftlc_O3_j1	PASS	0.1292	61896	146112	weather_sept_85/and_cardinality	6172.9	us	census1881/or_successive	170.3	us	43.9x faster compile vs GCC -O3; weather_sept_85/and_cardinality 1.70x slower; weather_sept_85/and_successive=6579.3 us; census-income/contains=7874.1 us (1.89x slower); to_array census1881=165.5 vs 53.7 us
+croaring	ftlc_O3_j20	PASS	0.0862	152684	146112	compile_only	0	NA	compile_only	0	NA	all-core FTLC compile
+streamvbyte	gcc_O3_j1	PASS	1.4259	59908	83240	log_uniform/decode	34.14	GB/s	log_uniform/encode	19.48	GB/s	n=500000 (10000 internal iters); small_1byte decode=36.90 GB/s; delta_log_uniform enc=21.09 dec=17.82 GB/s
+streamvbyte	gcc_O0_j1	PASS	1.0204	54888	87264	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+streamvbyte	ftlc_O3_j1	FAIL	0	14928	0	compile_fail	0	NA	compile_fail	0	NA	streamvbyte_isadetection.h:69: error: 'arm_neon.h' file not found
+streamvbyte	ftlc_O3_j20	FAIL	0	14756	0	compile_fail	0	NA	compile_fail	0	NA	streamvbyte_isadetection.h:69: error: 'arm_neon.h' file not found
+xor_singleheader	gcc_O3_j1	PASS	0.5727	59604	71368	binary_fuse8_10M_build	0.341322	s	xor8_10M_build	0.672552	s	best of 3 runs x 5 reps on CPU 5; buffered_xor8=0.597093 s
+xor_singleheader	gcc_O0_j1	PASS	0.1085	36072	73288	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+xor_singleheader	ftlc_O3_j1	PASS	0.0487	29252	65664	binary_fuse8_10M_build	0.264127	s	xor8_10M_build	0.564472	s	11.8x faster compile; FTLC beats GCC on binary_fuse8 build (0.264s vs 0.341s) and xor8 build (0.564s vs 0.673s)
+xor_singleheader	ftlc_O3_j20	PASS	0.0230	59908	65664	compile_only	0	NA	compile_only	0	NA	all-core FTLC compile
+fastbase64	gcc_O3_j1	PASS	0.1833	30136	71896	scalar_encode	7.733	GB/s	scalar_decode	5.369	GB/s	32 KiB xorshift64 (fnv_in=e35829061d5e46ab fnv_b64=dc1e97e76a5972fc); chromium_encode=3.821 GB/s chromium_decode=4.759 GB/s
+fastbase64	gcc_O0_j1	PASS	0.0943	27136	72144	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+fastbase64	ftlc_O3_j1	PASS	0.0213	22844	35648	scalar_encode	4.255	GB/s	scalar_decode	4.897	GB/s	8.6x faster compile; scalar_encode 1.82x slower; chromium_encode=3.558 GB/s chromium_decode=3.084 GB/s (1.54x slower)
+fastbase64	ftlc_O3_j20	PASS	0.0155	47172	35648	compile_only	0	NA	compile_only	0	NA	all-core FTLC compile
+fastmod	gcc_O3_j1	PASS	0.3720	109856	71992	fastmod_u64_100M	88.044	ms	fastmod_const_100M	87.391	ms	best of 3 alternating runs on CPU 5; hw_mod=353.335 ms; bitmask=31.753 ms
+fastmod	gcc_O0_j1	PASS	0.3077	105036	79888	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+fastmod	ftlc_O3_j1	PASS	0.0307	33444	35136	fastmod_u64_100M	239.918	ms	fastmod_const_100M	239.311	ms	12.1x faster compile; fastmod_u64 2.73x slower than GCC -O3; hw_mod=359.834 ms; bitmask=216.801 ms
+fastmod	ftlc_O3_j20	PASS	0.0216	57648	35136	compile_only	0	NA	compile_only	0	NA	all-core FTLC compile
+fast_float	gcc_O3_j1	PASS	3.7158	258448	215208	canada_f64	2288.97	MB/s	mesh_f64	2271.20	MB/s	111126 floats canada.txt (131.54 Mfloat/s; xor=0x8030ae2ee7885824 fnv=0x0c342bd83ba25019); mesh.txt 309.40 Mfloat/s
+fast_float	gcc_O0_j1	PASS	2.2222	256672	489544	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+fast_float	ftlc_O3_j1	FAIL	0	19384	0	compile_fail	0	NA	compile_fail	0	NA	fast_float/ascii_number.h:18: error: 'arm_neon.h' file not found
+fast_float	ftlc_O3_j20	FAIL	0	26724	0	compile_fail	0	NA	compile_fail	0	NA	fast_float/ascii_number.h:18: error: 'arm_neon.h' file not found
+simdutf	gcc_O3_j1	PASS	5.6320	330784	459400	validate_utf8	21.970	GB/s	utf8_to_utf16le	5.603	GB/s	arm64 NEON; validate_ascii=124.549 GB/s; validate_utf16le=109.958 GB/s; utf16le_to_utf8=15.594 GB/s; base64_enc=27.257 dec=19.301 GB/s
+simdutf	gcc_O0_j1	PASS	1.7910	230988	756840	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+simdutf	ftlc_O3_j1	FAIL	0	61472	0	compile_fail	0	NA	compile_fail	0	NA	Unpatched: simdutf.cpp:2203: error: 'arm_neon.h' file not found
+simdutf	ftlc_O3_j1_fallback	PASS	0.1153	77104	104384	validate_utf8	3.962	GB/s	utf8_to_utf16le	2.121	GB/s	With -DSIMDUTF_IMPLEMENTATION_ARM64=0 (scalar fallback): 48.8x faster compile but 5.55x slower validate_utf8; validate_ascii=47.949; validate_utf16le=20.326; utf16le_to_utf8=3.159; base64_enc=5.708 dec=5.986 GB/s
+simdutf	ftlc_O3_j20_fallback	PASS	0.1338	165780	104384	compile_only	0	NA	compile_only	0	NA	all-core FTLC fallback compile
+simdjson	gcc_O3_j1	PASS	7.8395	367588	282432	twitter/dom_parse	5.056	GB/s	twitter/partial_tweets	7.008	GB/s	arm64 NEON; twitter/minify=14.922 GB/s (466906 B); citm_catalog/dom_parse=5.327 GB/s; citm_catalog/minify=13.951 GB/s (500299 B); twitter checksum=13693999927316416512
+simdjson	gcc_O0_j1	PASS	2.5268	327164	584928	compile_only	0	NA	compile_only	0	NA	GCC -O0 baseline compile time
+simdjson	ftlc_O3_j1	FAIL	0	139384	0	compile_fail	0	NA	compile_fail	0	NA	simdjson.h:13129 & 103964: error: 'arm_neon.h' file not found (fails even with -DSIMDJSON_IMPLEMENTATION_ARM64=0)
+simdjson	ftlc_O3_j20	FAIL	0	239048	0	compile_fail	0	NA	compile_fail	0	NA	simdjson.h:13129 & 103964: error: 'arm_neon.h' file not found

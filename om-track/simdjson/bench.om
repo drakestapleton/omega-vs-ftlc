@@ -1,0 +1,1548 @@
+om2
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 high-throughput JSON structural scanner, RFC 8259 validator,
+note minifier, and On-Demand Twitter partial-tweet extractor.
+
+global g_json uchar 2097152
+global g_min uchar 2097152
+global str_ok uchar 256
+global ws_lut uchar 256
+global skip_plain uchar 256
+
+global hex_lut uchar 256
+global g_tape uint 524288
+global g_path uchar 512
+global g_out uchar 1024
+global g_outpos ulong 1
+global g_err ulong 1
+global g_tweets ulong 1
+global g_ppos ulong 1
+global g_ulen ulong 1
+
+text def_tw "/home/drakestapleton/work/ftlc-bench-env/data/twitter.json"
+text def_ci "/home/drakestapleton/work/ftlc-bench-env/data/citm_catalog.json"
+text hex_chars "0123456789abcdef"
+text flag_st "--selftest"
+
+note ============ Output helpers ============
+fn out_byte c uchar to void
+p = get g_outpos 0
+if lt p 1024
+  put g_out p c
+  put g_outpos 0 add p 1
+end
+end
+
+fn out_flush to void
+p = get g_outpos 0
+if gt p 0
+  w = write 1 g_out 0 p
+  put g_outpos 0 0
+end
+end
+
+fn out_str s view uchar * to void
+n = len s
+i = ulong 0
+while lt i n bound 512
+  out_byte get s i
+  i = add i 1
+end
+end
+
+fn out_u64 v ulong to void
+buf = new uchar 24 0
+if eq v 0
+  out_byte uchar 48
+  ret
+end
+n = ulong 0
+x = v
+while gt x 0 bound 24
+  q = div x 10
+  r = sub x mul q 10
+  put buf n uchar add 48 r
+  n = add n 1
+  x = q
+end
+while gt n 0 bound 24
+  n = sub n 1
+  out_byte get buf n
+end
+end
+
+fn out_fixed2 num ulong den ulong to void
+if eq den 0
+  out_u64 0
+  ret
+end
+scaled = div mul num 100 den
+whole = div scaled 100
+frac = sub scaled mul whole 100
+out_u64 whole
+out_byte uchar 46
+if lt frac 10
+  out_byte uchar 48
+end
+out_u64 frac
+end
+
+note ============ Table initialization ============
+fn init_tables to void
+i = ulong 0
+while lt i 256 bound 256
+  if and ge i 32 and ne i 34 ne i 92
+    put str_ok i uchar 1
+  else
+    put str_ok i uchar 0
+  end
+  if or eq i 32 or eq i 9 or eq i 10 eq i 13
+    put ws_lut i uchar 1
+  else
+    put ws_lut i uchar 0
+  end
+  if or eq i 34 or eq i 123 or eq i 125 or eq i 91 eq i 93
+    put skip_plain i uchar 0
+  else
+    put skip_plain i uchar 1
+  end
+  put hex_lut i uchar 255
+  i = add i 1
+end
+i = ulong 0
+while lt i 10 bound 10
+  put hex_lut add 48 i uchar i
+  i = add i 1
+end
+i = ulong 0
+while lt i 6 bound 6
+  put hex_lut add 65 i uchar add 10 i
+  put hex_lut add 97 i uchar add 10 i
+  i = add i 1
+end
+end
+
+note ============ Fast string scanner + unescaped UTF-8 length ============
+note Starts at p (right after opening '"'), returns position right after closing '"',
+note sets g_ulen[0] = unescaped UTF-8 byte length, g_err[0] = 0 on valid else 1.
+fn scan_string_unesc p ulong n ulong to ulong
+if gt n 2097152
+  put g_err 0 1
+  ret p
+end
+ulen = ulong 0
+while lt p n bound 2097152
+  st = p
+  while lt p n bound 2097152
+    if ne get str_ok ulong get g_json p uchar 0
+      p = add p 1
+    else
+      break
+    end
+  end
+  ulen = add ulen sub p st
+  if ge p n
+    put g_err 0 1
+    ret p
+  end
+  c = ulong get g_json p
+  if eq c 34
+    put g_ulen 0 ulen
+    put g_err 0 0
+    ret add p 1
+  end
+  if ne c 92
+    note Unescaped control char < 0x20
+    put g_err 0 1
+    ret p
+  end
+  note Escape sequence starting at '\'
+  p = add p 1
+  if ge p n
+    put g_err 0 1
+    ret p
+  end
+  ec = ulong get g_json p
+  if or eq ec 34 or eq ec 92 or eq ec 47 or eq ec 98 or eq ec 102 or eq ec 110 or eq ec 114 eq ec 116
+    ulen = add ulen 1
+    p = add p 1
+  else
+    if eq ec 117
+      if gt add p 5 n
+        put g_err 0 1
+        ret p
+      end
+      h0 = ulong get hex_lut ulong get g_json add p 1
+      h1 = ulong get hex_lut ulong get g_json add p 2
+      h2 = ulong get hex_lut ulong get g_json add p 3
+      h3 = ulong get hex_lut ulong get g_json add p 4
+      if ge or or h0 h1 or h2 h3 16
+        put g_err 0 1
+        ret p
+      end
+      cp = or shl h0 12 or shl h1 8 or shl h2 4 h3
+      p = add p 5
+      if and ge cp 0xd800 le cp 0xdbff
+        note High surrogate: check for low surrogate \uDC00..\uDFFF -> 4 UTF-8 bytes
+        if le add p 6 n
+          if and eq ulong get g_json p 92 eq ulong get g_json add p 1 117
+            l0 = ulong get hex_lut ulong get g_json add p 2
+            l1 = ulong get hex_lut ulong get g_json add p 3
+            l2 = ulong get hex_lut ulong get g_json add p 4
+            l3 = ulong get hex_lut ulong get g_json add p 5
+            if lt or or l0 l1 or l2 l3 16
+              cp2 = or shl l0 12 or shl l1 8 or shl l2 4 l3
+              if and ge cp2 0xdc00 le cp2 0xdfff
+                ulen = add ulen 4
+                p = add p 6
+                continue
+              end
+            end
+          end
+        end
+        put g_err 0 1
+        ret p
+      end
+      if and ge cp 0xdc00 le cp 0xdfff
+        put g_err 0 1
+        ret p
+      end
+      if lt cp 0x80
+        ulen = add ulen 1
+      else
+        if lt cp 0x800
+          ulen = add ulen 2
+        else
+          ulen = add ulen 3
+        end
+      end
+    else
+      put g_err 0 1
+      ret p
+    end
+  end
+end
+put g_err 0 1
+ret p
+end
+
+note ============ Stage 1: Fast Structural Tape Scanner ============
+note Populates g_tape with structural byte offsets ({ } [ ] : , and string/atom starts).
+note Returns number of tape entries, sets g_err[0] = 0 on valid strings/tokens else 1.
+fn scan_structural n ulong to ulong
+if gt n 2097152
+  put g_err 0 1
+  ret 0
+end
+sp16 = vsplat v16u8 32
+p = ulong 0
+nt = ulong 0
+prev_atom = ulong 0
+while lt p n bound 2097152
+  c = ulong get g_json p
+  if ne get ws_lut c uchar 0
+    prev_atom = ulong 0
+    p = add p 1
+    if ge sub n p 16
+      if and eq ulong get g_json p 32 eq ulong get g_json add p 15 32
+        lim16 = sub n 15
+        while lt p lim16 bound 2097152
+          v = vload v16u8 g_json p
+          if eq ulong vaddv vsub v sp16 0
+            p = add p 16
+          else
+            break
+          end
+        end
+      end
+    end
+    while lt p n bound 2097152
+      if ne get ws_lut ulong get g_json p uchar 0
+        p = add p 1
+      else
+        break
+      end
+    end
+  else
+    if eq c 34
+      if lt nt 524288
+        put g_tape nt uint p
+        nt = add nt 1
+      end
+      p = add p 1
+      while lt p n bound 2097152
+        while lt p n bound 2097152
+          if ne get str_ok ulong get g_json p uchar 0
+            p = add p 1
+          else
+            break
+          end
+        end
+        if ge p n
+          put g_err 0 1
+          ret 0
+        end
+        sc = ulong get g_json p
+        if eq sc 34
+          p = add p 1
+          break
+        end
+        if ne sc 92
+          put g_err 0 1
+          ret 0
+        end
+        p = add p 1
+        if ge p n
+          put g_err 0 1
+          ret 0
+        end
+        ec = ulong get g_json p
+        if or eq ec 34 or eq ec 92 or eq ec 47 or eq ec 98 or eq ec 102 or eq ec 110 or eq ec 114 eq ec 116
+          p = add p 1
+        else
+          if eq ec 117
+            if gt add p 5 n
+              put g_err 0 1
+              ret 0
+            end
+            h0 = ulong get hex_lut ulong get g_json add p 1
+            h1 = ulong get hex_lut ulong get g_json add p 2
+            h2 = ulong get hex_lut ulong get g_json add p 3
+            h3 = ulong get hex_lut ulong get g_json add p 4
+            if ge or or h0 h1 or h2 h3 16
+              put g_err 0 1
+              ret 0
+            end
+            p = add p 5
+          else
+            put g_err 0 1
+            ret 0
+          end
+        end
+      end
+      prev_atom = ulong 0
+    else
+      if or eq c 123 or eq c 125 or eq c 91 or eq c 93 or eq c 58 eq c 44
+        if lt nt 524288
+          put g_tape nt uint p
+          nt = add nt 1
+        end
+        prev_atom = ulong 0
+        p = add p 1
+      else
+        if eq prev_atom 0
+          if lt nt 524288
+            put g_tape nt uint p
+            nt = add nt 1
+          end
+          prev_atom = ulong 1
+        end
+        p = add p 1
+      end
+    end
+  end
+end
+put g_err 0 0
+ret nt
+end
+
+note ============ Full Strict RFC 8259 Recursive-Descent Validator ============
+fn skip_ws p ulong n ulong to ulong inline
+if lt p n
+  if ne get ws_lut ulong get g_json p uchar 0
+    p = add p 1
+    if ge sub n p 16
+      if and eq ulong get g_json p 32 eq ulong get g_json add p 15 32
+        sp16 = vsplat v16u8 32
+        lim16 = sub n 15
+        while lt p lim16 bound 2097152
+          v = vload v16u8 g_json p
+          if eq ulong vaddv vsub v sp16 0
+            p = add p 16
+          else
+            break
+          end
+        end
+      end
+    end
+    while lt p n bound 2097152
+      if ne get ws_lut ulong get g_json p uchar 0
+        p = add p 1
+      else
+        break
+      end
+    end
+  end
+end
+ret p
+end
+
+fn parse_number_strict p ulong n ulong to ulong
+if ge p n
+  put g_err 0 1
+  ret p
+end
+if eq ulong get g_json p 45
+  p = add p 1
+  if ge p n
+    put g_err 0 1
+    ret p
+  end
+end
+c0 = ulong get g_json p
+if eq c0 48
+  p = add p 1
+  if lt p n
+    d = sub ulong get g_json p 48
+    if lt d 10
+      note Leading zero forbidden by RFC 8259
+      put g_err 0 1
+      ret p
+    end
+  end
+else
+  if and ge c0 49 le c0 57
+    p = add p 1
+    while lt p n bound 256
+      if lt sub ulong get g_json p 48 10
+        p = add p 1
+      else
+        break
+      end
+    end
+  else
+    put g_err 0 1
+    ret p
+  end
+end
+if lt p n
+  if eq ulong get g_json p 46
+    p = add p 1
+    if ge p n
+      put g_err 0 1
+      ret p
+    end
+    if ge sub ulong get g_json p 48 10
+      put g_err 0 1
+      ret p
+    end
+    p = add p 1
+    while lt p n bound 256
+      if lt sub ulong get g_json p 48 10
+        p = add p 1
+      else
+        break
+      end
+    end
+  end
+end
+if lt p n
+  ce = ulong get g_json p
+  if or eq ce 101 eq ce 69
+    p = add p 1
+    if lt p n
+      cs = ulong get g_json p
+      if or eq cs 43 eq cs 45
+        p = add p 1
+      end
+    end
+    if ge p n
+      put g_err 0 1
+      ret p
+    end
+    if ge sub ulong get g_json p 48 10
+      put g_err 0 1
+      ret p
+    end
+    p = add p 1
+    while lt p n bound 256
+      if lt sub ulong get g_json p 48 10
+        p = add p 1
+      else
+        break
+      end
+    end
+  end
+end
+put g_err 0 0
+ret p
+end
+
+fn validate_value p ulong n ulong depth ulong to ulong
+if gt depth 256
+  put g_err 0 1
+  ret p
+end
+p = skip_ws p n
+if ge p n
+  put g_err 0 1
+  ret p
+end
+c = ulong get g_json p
+if eq c 34
+  ret scan_string_unesc add p 1 n
+end
+if eq c 123
+  note Object
+  p = skip_ws add p 1 n
+  if ge p n
+    put g_err 0 1
+    ret p
+  end
+  if eq ulong get g_json p 125
+    put g_err 0 0
+    ret add p 1
+  end
+  go = true
+  while go bound 262144
+    if or ge p n ne ulong get g_json p 34
+      put g_err 0 1
+      ret p
+    end
+    p = scan_string_unesc add p 1 n
+    if ne get g_err 0 0
+      ret p
+    end
+    p = skip_ws p n
+    if or ge p n ne ulong get g_json p 58
+      put g_err 0 1
+      ret p
+    end
+    p = validate_value add p 1 n add depth 1
+    if ne get g_err 0 0
+      ret p
+    end
+    p = skip_ws p n
+    if ge p n
+      put g_err 0 1
+      ret p
+    end
+    sep = ulong get g_json p
+    if eq sep 44
+      p = skip_ws add p 1 n
+    else
+      if eq sep 125
+        put g_err 0 0
+        ret add p 1
+      else
+        put g_err 0 1
+        ret p
+      end
+    end
+  end
+  put g_err 0 1
+  ret p
+end
+if eq c 91
+  note Array
+  p = skip_ws add p 1 n
+  if ge p n
+    put g_err 0 1
+    ret p
+  end
+  if eq ulong get g_json p 93
+    put g_err 0 0
+    ret add p 1
+  end
+  go = true
+  while go bound 262144
+    p = validate_value p n add depth 1
+    if ne get g_err 0 0
+      ret p
+    end
+    p = skip_ws p n
+    if ge p n
+      put g_err 0 1
+      ret p
+    end
+    sep = ulong get g_json p
+    if eq sep 44
+      p = skip_ws add p 1 n
+    else
+      if eq sep 93
+        put g_err 0 0
+        ret add p 1
+      else
+        put g_err 0 1
+        ret p
+      end
+    end
+  end
+  put g_err 0 1
+  ret p
+end
+if eq c 116
+  note true
+  if le add p 4 n
+    if and eq ulong get g_json add p 1 114 and eq ulong get g_json add p 2 117 eq ulong get g_json add p 3 101
+      put g_err 0 0
+      ret add p 4
+    end
+  end
+  put g_err 0 1
+  ret p
+end
+if eq c 102
+  note false
+  if le add p 5 n
+    if and eq ulong get g_json add p 1 97 and eq ulong get g_json add p 2 108 and eq ulong get g_json add p 3 115 eq ulong get g_json add p 4 101
+      put g_err 0 0
+      ret add p 5
+    end
+  end
+  put g_err 0 1
+  ret p
+end
+if eq c 110
+  note null
+  if le add p 4 n
+    if and eq ulong get g_json add p 1 117 and eq ulong get g_json add p 2 108 eq ulong get g_json add p 3 108
+      put g_err 0 0
+      ret add p 4
+    end
+  end
+  put g_err 0 1
+  ret p
+end
+ret parse_number_strict p n
+end
+
+fn validate_json n ulong to ulong
+if or eq n 0 gt n 2097152
+  ret 0
+end
+p = validate_value 0 n 0
+if ne get g_err 0 0
+  ret 0
+end
+p = skip_ws p n
+if ne p n
+  ret 0
+end
+ret 1
+end
+
+note ============ Stage 2: High-Throughput JSON Minifier (with 16-byte SIMD space skip) ============
+fn json_minify n ulong to ulong
+if gt n 2097152
+  ret 0
+end
+sp16 = vsplat v16u8 32
+p = ulong 0
+o = ulong 0
+while lt p n bound 2097152
+  c = get g_json p
+  cu = ulong c
+  if ne get ws_lut cu uchar 0
+    p = add p 1
+    if ge sub n p 16
+      if and eq ulong get g_json p 32 eq ulong get g_json add p 15 32
+        lim16 = sub n 15
+        while lt p lim16 bound 2097152
+          v = vload v16u8 g_json p
+          if eq ulong vaddv vsub v sp16 0
+            p = add p 16
+          else
+            break
+          end
+        end
+      end
+    end
+    while lt p n bound 2097152
+      if ne get ws_lut ulong get g_json p uchar 0
+        p = add p 1
+      else
+        break
+      end
+    end
+  else
+    put g_min o c
+    o = add o 1
+    p = add p 1
+    if eq cu 34
+      note Fast string copy loop
+      while lt p n bound 2097152
+        while lt p n bound 2097152
+          ch = get g_json p
+          if ne get str_ok ulong ch uchar 0
+            put g_min o ch
+            o = add o 1
+            p = add p 1
+          else
+            break
+          end
+        end
+        if ge p n
+          break
+        end
+        ch = get g_json p
+        put g_min o ch
+        o = add o 1
+        p = add p 1
+        if eq ulong ch 34
+          break
+        end
+        if eq ulong ch 92
+          if lt p n
+            put g_min o get g_json p
+            o = add o 1
+            p = add p 1
+          end
+        end
+      end
+    end
+  end
+end
+ret o
+end
+
+note ============ Stage 3: On-Demand Twitter Partial-Tweets Extractor ============
+note Matches simdjson_bench.cpp twitter/partial_tweets checksum:
+note   for t in d["statuses"]:
+note     tot += id + retweet_count + len(text_unescaped) + len(user.screen_name_unescaped)
+fn key_eq p ulong klen ulong s view uchar * to ulong inline
+if ne klen len s
+  ret 0
+end
+i = ulong 0
+while lt i klen bound 32
+  if ne get g_json add p i get s i
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+fn skip_str_fast p ulong n ulong to ulong inline
+note Starts right after '"', returns pos right after closing '"'
+while lt p n bound 2097152
+  while lt p n bound 2097152
+    if ne get str_ok ulong get g_json p uchar 0
+      p = add p 1
+    else
+      break
+    end
+  end
+  if ge p n
+    ret p
+  end
+  c = ulong get g_json p
+  p = add p 1
+  if eq c 34
+    ret p
+  end
+  if eq c 92
+    if lt p n
+      p = add p 1
+    end
+  end
+end
+ret p
+end
+
+fn skip_value_fast p ulong n ulong to ulong
+p = skip_ws p n
+if ge p n
+  ret p
+end
+c = ulong get g_json p
+if eq c 34
+  ret skip_str_fast add p 1 n
+end
+if or eq c 123 eq c 91
+  depth = ulong 1
+  p = add p 1
+  while and lt p n gt depth 0 bound 2097152
+    while lt p n bound 2097152
+      if ne get skip_plain ulong get g_json p uchar 0
+        p = add p 1
+      else
+        break
+      end
+    end
+    if ge p n
+      break
+    end
+    ch = ulong get g_json p
+    if eq ch 34
+      p = skip_str_fast add p 1 n
+    else
+      if or eq ch 123 eq ch 91
+        depth = add depth 1
+      else
+        depth = sub depth 1
+      end
+      p = add p 1
+    end
+  end
+  ret p
+end
+note Primitive (number/bool/null): advance until delimiter or whitespace
+while lt p n bound 128
+  ch = ulong get g_json p
+  if or ne get ws_lut ch uchar 0 or eq ch 44 or eq ch 125 eq ch 93
+    break
+  end
+  p = add p 1
+end
+ret p
+end
+
+fn parse_u64_fast p ulong n ulong to ulong inline
+v = ulong 0
+ten = ulong 10
+while lt p n bound 24
+  d = sub ulong get g_json p 48
+  if lt d ten
+    v = add mul v ten d
+    p = add p 1
+  else
+    break
+  end
+end
+put g_ppos 0 p
+ret v
+end
+
+text k_statuses "statuses"
+text k_created "created_at"
+text k_id "id"
+text k_text "text"
+text k_user "user"
+text k_screen "screen_name"
+text k_rt "retweet_count"
+
+fn extract_user_sn p ulong n ulong to ulong
+note Starts right after '{' of user object; returns screen_name unescaped len, updates g_ppos[0]
+tsn = ulong 0
+p = skip_ws p n
+while lt p n bound 256
+  if eq ulong get g_json p 125
+    p = add p 1
+    break
+  end
+  if ne ulong get g_json p 34
+    break
+  end
+  ukst = add p 1
+  p = skip_str_fast ukst n
+  uklen = sub sub p 1 ukst
+  p = skip_ws p n
+  if or ge p n ne ulong get g_json p 58
+    break
+  end
+  p = skip_ws add p 1 n
+  if and eq uklen 11 ne key_eq ukst 11 k_screen 0
+    if and lt p n eq ulong get g_json p 34
+      p = scan_string_unesc add p 1 n
+      tsn = get g_ulen 0
+    else
+      p = skip_value_fast p n
+    end
+  else
+    p = skip_value_fast p n
+  end
+  p = skip_ws p n
+  if and lt p n eq ulong get g_json p 44
+    p = skip_ws add p 1 n
+  end
+end
+put g_ppos 0 p
+ret tsn
+end
+
+fn extract_one_tweet p ulong n ulong to ulong
+note Starts right after '{' of tweet object; returns id + rt + txt_len + sn_len, updates g_ppos[0]
+p = skip_ws p n
+tid = ulong 0
+trt = ulong 0
+ttxt = ulong 0
+tsn = ulong 0
+while lt p n bound 256
+  if eq ulong get g_json p 125
+    p = add p 1
+    break
+  end
+  if ne ulong get g_json p 34
+    break
+  end
+  kst = add p 1
+  p = skip_str_fast kst n
+  klen = sub sub p 1 kst
+  p = skip_ws p n
+  if or ge p n ne ulong get g_json p 58
+    break
+  end
+  p = skip_ws add p 1 n
+  if and eq klen 2 ne key_eq kst 2 k_id 0
+    tid = parse_u64_fast p n
+    p = get g_ppos 0
+  else
+    if and eq klen 4 ne key_eq kst 4 k_text 0
+      if and lt p n eq ulong get g_json p 34
+        p = scan_string_unesc add p 1 n
+        ttxt = get g_ulen 0
+      else
+        p = skip_value_fast p n
+      end
+    else
+      if and eq klen 4 ne key_eq kst 4 k_user 0
+        if and lt p n eq ulong get g_json p 123
+          tsn = extract_user_sn add p 1 n
+          p = get g_ppos 0
+        else
+          p = skip_value_fast p n
+        end
+      else
+        if and eq klen 13 ne key_eq kst 13 k_rt 0
+          trt = parse_u64_fast p n
+          p = get g_ppos 0
+        else
+          if and eq klen 10 ne key_eq kst 10 k_created 0
+            if and lt p n eq ulong get g_json p 34
+              p = scan_string_unesc add p 1 n
+            else
+              p = skip_value_fast p n
+            end
+          else
+            p = skip_value_fast p n
+          end
+        end
+      end
+    end
+  end
+  p = skip_ws p n
+  if and lt p n eq ulong get g_json p 44
+    p = skip_ws add p 1 n
+  end
+end
+put g_ppos 0 p
+ret add add tid trt add ttxt tsn
+end
+
+fn extract_twitter_tweets n ulong to ulong
+if gt n 2097152
+  ret 0
+end
+p = skip_ws 0 n
+if or ge p n ne ulong get g_json p 123
+  ret 0
+end
+p = skip_ws add p 1 n
+found_st = ulong 0
+while lt p n bound 4096
+  if ne ulong get g_json p 34
+    break
+  end
+  kst = add p 1
+  p = skip_str_fast kst n
+  klen = sub sub p 1 kst
+  p = skip_ws p n
+  if or ge p n ne ulong get g_json p 58
+    break
+  end
+  p = skip_ws add p 1 n
+  if ne key_eq kst klen k_statuses 0
+    found_st = ulong 1
+    break
+  end
+  p = skip_value_fast p n
+  p = skip_ws p n
+  if and lt p n eq ulong get g_json p 44
+    p = skip_ws add p 1 n
+  else
+    break
+  end
+end
+if eq found_st 0
+  ret 0
+end
+if or ge p n ne ulong get g_json p 91
+  ret 0
+end
+p = skip_ws add p 1 n
+tot = ulong 0
+tweets = ulong 0
+while lt p n bound 10000
+  if eq ulong get g_json p 93
+    break
+  end
+  if ne ulong get g_json p 123
+    break
+  end
+  tot = add tot extract_one_tweet add p 1 n
+  p = get g_ppos 0
+  tweets = add tweets 1
+  p = skip_ws p n
+  if and lt p n eq ulong get g_json p 44
+    p = skip_ws add p 1 n
+  end
+end
+put g_tweets 0 tweets
+ret tot
+end
+
+note ============ Self-test harness ============
+fn load_text_to_json s view uchar * to ulong
+n = len s
+i = ulong 0
+while lt i n bound 1024
+  put g_json i get s i
+  i = add i 1
+end
+ret n
+end
+
+fn st_valid s view uchar * to ulong
+n = load_text_to_json s
+ret validate_json n
+end
+
+fn st_invalid s view uchar * to ulong
+n = load_text_to_json s
+if eq validate_json n 0
+  ret 1
+end
+ret 0
+end
+
+fn st_num_bad s view uchar * to ulong
+n = load_text_to_json s
+p = parse_number_strict 0 n
+if ne get g_err 0 0
+  ret 1
+end
+ret 0
+end
+
+text v1 "{\"a\": 1, \"b\": [true, false, null, -3.14e+2, 0]}"
+text v2 "{\"esc\": \"line1\\n\\t\\\"\\\\\\/\\u0041\\u00e9\\u20ac\\uD83D\\uDE00\"}"
+text v3 "  [ 1 , 2 , \" a  b \" , { \"k\" : 0 } ]  "
+text v3_min "[1,2,\" a  b \",{\"k\":0}]"
+text v4 "{\"statuses\":[{\"created_at\":\"Mon\",\"id\":1000,\"text\":\"hi\\n\\uD83D\\uDE00\",\"user\":{\"id\":999,\"screen_name\":\"alice\"},\"retweet_count\":7},{\"created_at\":\"Tue\",\"id\":2000,\"text\":\"ok\",\"user\":{\"screen_name\":\"bob\"},\"retweet_count\":3}]}"
+
+text b1 ""
+text b2 "\"unterminated"
+text b3 "\"bad\\x41\""
+text b4 "\"bad\\u123G\""
+text b5 "[1, 2,]"
+text b6 "{\"a\": 1,}"
+text b7 "[1, 2}"
+text b8 "[01]"
+text b9 "[tru]"
+text b10 "{\"a\" 1}"
+text b11 "{} 123"
+text b12 "[-]"
+text b13 "[1.]"
+text b14 "[1.e5]"
+text b15 "[1e]"
+text b16 "[1e+]"
+text bn1 "01"
+text bn2 "1."
+text bn3 "1.e5"
+text bn4 "1e+a"
+
+text m_st_pass "SELFTEST PASS "
+text m_st_fail "SELFTEST FAIL "
+text m_slash "/"
+
+fn run_selftest to int
+pass = ulong 0
+total = ulong 0
+
+note Valid JSON tests
+total = add total 1
+pass = add pass st_valid v1
+total = add total 1
+pass = add pass st_valid v2
+total = add total 1
+pass = add pass st_valid v3
+total = add total 1
+pass = add pass st_valid v4
+
+note Escape unescaped UTF-8 length check on v2:
+note "line1"(5) + \n(1) + \t(1) + \"(1) + \\(1) + \/(1) + \u0041(1) + \u00e9(2) + \u20ac(3) + \uD83D\uDE00(4) = 20
+total = add total 1
+n2 = load_text_to_json v2
+pe = scan_string_unesc 9 n2
+if and eq get g_err 0 0 eq get g_ulen 0 20
+  pass = add pass 1
+end
+
+note Minify exact byte parity check on v3
+total = add total 1
+n3 = load_text_to_json v3
+ml3 = json_minify n3
+okm = ulong 1
+if ne ml3 len v3_min
+  okm = ulong 0
+else
+  i = ulong 0
+  while lt i ml3 bound 128
+    if ne get g_min i get v3_min i
+      okm = ulong 0
+    end
+    i = add i 1
+  end
+end
+pass = add pass okm
+
+note On-demand Twitter extractor check on v4:
+note Tweet 1: id=1000, rt=7, text="hi\n<emoji>" len=2+1+4=7, sn="alice" len=5 -> 1019
+note Tweet 2: id=2000, rt=3, text="ok" len=2, sn="bob" len=3 -> 2008
+note Total = 3027, tweets = 2
+total = add total 1
+n4 = load_text_to_json v4
+tw_sum = extract_twitter_tweets n4
+if and eq tw_sum 3027 eq get g_tweets 0 2
+  pass = add pass 1
+end
+
+note Unescaped control char (0x01) inside string rejected
+total = add total 1
+put g_json 0 uchar 34
+put g_json 1 uchar 1
+put g_json 2 uchar 34
+if eq validate_json 3 0
+  pass = add pass 1
+end
+
+note Lone high surrogate \uD83D rejected
+total = add total 1
+n_sur = load_text_to_json b4
+put g_json 0 uchar 34
+put g_json 1 uchar 92
+put g_json 2 uchar 117
+put g_json 3 uchar 68
+put g_json 4 uchar 56
+put g_json 5 uchar 51
+put g_json 6 uchar 68
+put g_json 7 uchar 34
+if eq validate_json 8 0
+  pass = add pass 1
+end
+
+note 12 malformed JSON negative controls
+total = add total 1
+pass = add pass st_invalid b1
+total = add total 1
+pass = add pass st_invalid b2
+total = add total 1
+pass = add pass st_invalid b3
+total = add total 1
+pass = add pass st_invalid b4
+total = add total 1
+pass = add pass st_invalid b5
+total = add total 1
+pass = add pass st_invalid b6
+total = add total 1
+pass = add pass st_invalid b7
+total = add total 1
+pass = add pass st_invalid b8
+total = add total 1
+pass = add pass st_invalid b9
+total = add total 1
+pass = add pass st_invalid b10
+total = add total 1
+pass = add pass st_invalid b11
+total = add total 1
+pass = add pass st_invalid b12
+total = add total 1
+pass = add pass st_invalid b13
+total = add total 1
+pass = add pass st_invalid b14
+total = add total 1
+pass = add pass st_invalid b15
+total = add total 1
+pass = add pass st_invalid b16
+total = add total 1
+pass = add pass st_num_bad bn1
+total = add total 1
+pass = add pass st_num_bad bn2
+total = add total 1
+pass = add pass st_num_bad bn3
+total = add total 1
+pass = add pass st_num_bad bn4
+
+if eq pass total
+  out_str m_st_pass
+else
+  out_str m_st_fail
+end
+out_u64 pass
+out_str m_slash
+out_u64 total
+out_byte uchar 10
+out_flush
+if eq pass total
+  ret 0
+end
+ret 1
+end
+
+note ============ File loader + benchmark runner ============
+fn load_file path view uchar * to ulong
+n = len path
+i = ulong 0
+while lt i n bound 512
+  put g_path i get path i
+  i = add i 1
+end
+fd = fopen g_path 0 n int 0 int 0
+if lt fd 0
+  ret 0
+end
+tot = ulong 0
+reading = true
+while reading bound 4096
+  rmn = sub 2097100 tot
+  if eq rmn 0
+    reading = false
+  else
+    k = read int fd g_json tot rmn
+    if le k 0
+      reading = false
+    else
+      tot = add tot ulong k
+    end
+  end
+end
+cl = fclose int fd
+ret tot
+end
+
+fn load_gpath plen ulong to ulong
+fd = fopen g_path 0 plen int 0 int 0
+if lt fd 0
+  ret 0
+end
+tot = ulong 0
+reading = true
+while reading bound 4096
+  rmn = sub 2097100 tot
+  if eq rmn 0
+    reading = false
+  else
+    k = read int fd g_json tot rmn
+    if le k 0
+      reading = false
+    else
+      tot = add tot ulong k
+    end
+  end
+end
+cl = fclose int fd
+ret tot
+end
+
+fn str_eq_gpath s view uchar * n ulong to ulong
+if ne n len s
+  ret 0
+end
+i = ulong 0
+while lt i n bound 512
+  if ne get g_path i get s i
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+text m_gbs " GB/s\n"
+text m_tw_st "twitter/structural_scan "
+text m_tw_val "twitter/validate_json "
+text m_tw_pt "twitter/partial_tweets "
+text m_tw_min "twitter/minify "
+text m_tw_chk "# twitter checksum "
+text m_tw_cnt " tweets="
+text m_tw_mchk "# twitter minified "
+text m_tw_tp " tape="
+text m_ci_st "citm_catalog/structural_scan "
+text m_ci_val "citm_catalog/validate_json "
+text m_ci_min "citm_catalog/minify "
+text m_ci_mchk "# citm_catalog minified "
+text m_err "ERROR: failed to load or validate JSON\n"
+
+fn bench_file_tw n ulong to ulong
+if eq validate_json n 0
+  ret 0
+end
+ntape = scan_structural n
+minl = json_minify n
+chk = extract_twitter_tweets n
+twc = get g_tweets 0
+
+iters = div ulong 60000000 n
+if lt iters 10
+  iters = ulong 10
+end
+sink = ulong 0
+w = ulong 0
+while lt w 5 bound 5
+  sink = add sink scan_structural n
+  sink = add sink json_minify n
+  sink = add sink extract_twitter_tweets n
+  w = add w 1
+end
+
+best_st = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink scan_structural n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_st
+    best_st = dt
+  end
+  tr = add tr 1
+end
+
+best_val = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink validate_json n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_val
+    best_val = dt
+  end
+  tr = add tr 1
+end
+
+best_pt = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink extract_twitter_tweets n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_pt
+    best_pt = dt
+  end
+  tr = add tr 1
+end
+
+best_min = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink json_minify n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_min
+    best_min = dt
+  end
+  tr = add tr 1
+end
+
+totb = mul n iters
+out_str m_tw_st
+out_fixed2 totb best_st
+out_str m_gbs
+out_str m_tw_val
+out_fixed2 totb best_val
+out_str m_gbs
+out_str m_tw_pt
+out_fixed2 totb best_pt
+out_str m_gbs
+out_str m_tw_chk
+out_u64 chk
+out_str m_tw_cnt
+out_u64 twc
+out_str m_tw_tp
+out_u64 ntape
+out_byte uchar 10
+out_str m_tw_min
+out_fixed2 totb best_min
+out_str m_gbs
+out_str m_tw_mchk
+out_u64 minl
+out_byte uchar 10
+out_flush
+if eq sink 42
+  ret 0
+end
+ret 1
+end
+
+fn bench_file_ci n ulong to ulong
+if eq validate_json n 0
+  ret 0
+end
+ntape = scan_structural n
+minl = json_minify n
+
+iters = div ulong 60000000 n
+if lt iters 10
+  iters = ulong 10
+end
+sink = ulong 0
+w = ulong 0
+while lt w 5 bound 5
+  sink = add sink scan_structural n
+  sink = add sink json_minify n
+  w = add w 1
+end
+
+best_st = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink scan_structural n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_st
+    best_st = dt
+  end
+  tr = add tr 1
+end
+
+best_val = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink validate_json n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_val
+    best_val = dt
+  end
+  tr = add tr 1
+end
+
+best_min = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 2000
+    sink = add sink json_minify n
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_min
+    best_min = dt
+  end
+  tr = add tr 1
+end
+
+totb = mul n iters
+out_str m_ci_st
+out_fixed2 totb best_st
+out_str m_gbs
+out_str m_ci_val
+out_fixed2 totb best_val
+out_str m_gbs
+out_str m_ci_min
+out_fixed2 totb best_min
+out_str m_gbs
+out_str m_ci_mchk
+out_u64 minl
+out_str m_tw_tp
+out_u64 ntape
+out_byte uchar 10
+out_flush
+if eq sink 42
+  ret 0
+end
+ret 1
+end
+
+fn main to int
+init_tables
+
+argc = argcnt
+if gt argc 1
+  r = argread 1 g_path 0 512
+  if lt r 0
+    ret 2
+  end
+  plen = ulong r
+  if ne str_eq_gpath flag_st plen 0
+    ret run_selftest
+  end
+  n1 = load_gpath plen
+  if eq n1 0
+    out_str m_err
+    out_flush
+    ret 2
+  end
+  if eq bench_file_tw n1 0
+    out_str m_err
+    out_flush
+    ret 3
+  end
+  if gt argc 2
+    r2 = argread 2 g_path 0 512
+    if gt r2 0
+      n2 = load_gpath ulong r2
+      if eq n2 0
+        out_str m_err
+        out_flush
+        ret 2
+      end
+      if eq bench_file_ci n2 0
+        out_str m_err
+        out_flush
+        ret 3
+      end
+    end
+  end
+  ret 0
+end
+
+ntw = load_file def_tw
+if eq ntw 0
+  out_str m_err
+  out_flush
+  ret 2
+end
+if eq bench_file_tw ntw 0
+  out_str m_err
+  out_flush
+  ret 3
+end
+
+nci = load_file def_ci
+if eq nci 0
+  out_str m_err
+  out_flush
+  ret 2
+end
+if eq bench_file_ci nci 0
+  out_str m_err
+  out_flush
+  ret 3
+end
+ret 0
+end

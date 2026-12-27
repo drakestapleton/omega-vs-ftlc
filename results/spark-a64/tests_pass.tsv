@@ -1,0 +1,21 @@
+library	compiler	passed	total	status	notes
+croaring	gcc_O3	27	27	PASS	100% CTest pass (all 27 C and C++ tests)
+croaring	ftlc_O3	26	27	PARTIAL	96.3% CTest pass with make -k; 1 fail: amalgamate_demo_cpp (ftlc: error: '-shared' unsupported for libcroaring-singleheader-source-lib.so)
+streamvbyte	gcc_O3	1	1	PASS	unit.c passed (ARM NEON vectorized)
+streamvbyte	ftlc_O3	0	1	FAIL_BUILD	streamvbyte_isadetection.h:69: error: 'arm_neon.h' file not found
+xor_singleheader	gcc_O3	1	1	PASS	unit.c passed
+xor_singleheader	ftlc_O3	1	1	PASS	unit.c passed
+fastbase64	gcc_O3	1	1	PASS	unit.c passed
+fastbase64	ftlc_O3	1	1	PASS	unit.c passed
+fastmod	gcc_O3	2	2	PASS	unit.c and cppincludetest2 both passed (~80s exhaustive)
+fastmod	ftlc_O3	0	2	TIMEOUT	Compiled cleanly with 0 assertion failures through all 16 fixed ranges + 29/100 random divisors, but timed out at 360s (unit.c) / 180s (cppincludetest2) due to FTLC slow codegen (2.73x slower fastmod_u64)
+fast_float	gcc_O3	19	19	PASS	100% CTest pass (all 19 tests)
+fast_float	ftlc_O3	0	19	FAIL_BUILD	fast_float/ascii_number.h:18: error: 'arm_neon.h' file not found
+simdutf	gcc_O3	95	95	PASS	100% CTest pass (all 95 tests, arm64 NEON)
+simdutf	ftlc_O3_unpatched	0	95	FAIL_BUILD	simdutf.cpp:2203: error: 'arm_neon.h' file not found
+simdutf	ftlc_O3_fallback	95	95	PASS	100% pass with -DSIMDUTF_IMPLEMENTATION_ARM64=0 (94/95 CTest + straight_c_test verified directly with ftlc; scalar fallback only, no NEON)
+simdjson	gcc_O3	181	181	PASS	100% CTest pass (all 181 tests, arm64 NEON)
+simdjson	ftlc_O3	0	181	FAIL_BUILD	simdjson.h:13129 & 103964: error: 'arm_neon.h' file not found (fails even with -DSIMDJSON_IMPLEMENTATION_ARM64=0)
+track_a_identical_c	gcc_O3	7	7	PASS	5 emitted Track A C99 benchmarks + uncol_mix + uncol_gcd bit-exact parity
+track_a_identical_c	ftlc_O3	7	7	PASS	5 emitted Track A C99 benchmarks + uncol_mix + uncol_gcd bit-exact parity
+track_a_identical_c	omc_2.1.0_mode_c	7	7	PASS	5 emitted Track A C99 benchmarks + uncol_mix + uncol_gcd bit-exact parity (5/5 Rule 24 mutants killed)

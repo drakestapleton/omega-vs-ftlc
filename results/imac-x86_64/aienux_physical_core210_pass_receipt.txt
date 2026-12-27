@@ -1,0 +1,16 @@
+aegis-arch-receipt 1
+arch=x86_64
+scope=PHYSICAL_AIENUX
+cpuid_vendor=GenuineIntel
+cpuid_brand=Intel(R) Core(TM) i5-7500 CPU @ 3.40GHz
+fw_vendor=Apple
+omc_x86_sha256=f640c4c9550a615007ab0864a11215c4964a9e51a2937a11444cff8cea6c4826
+hello_elf_sha256=9f6d31c4f4b605c4b296fc89e71345676615952ecc9a1ae18831e92c671ae1a1
+hello_out_sha256=853ff93762a06ddbf722c4ebe9ddd66d8f63ddaea97f521c3ecc20da7c976020
+hello_compile_rc=0
+hello_run_rc=0
+neg_ctrl_rc=3
+syscalls_total=24
+result=PASS
+fail_reason=none
+receipt_sha256=129a66f894816be8d140584b19ed0c2ee8f3393e60dfc86a391a8ae403215a1c

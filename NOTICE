@@ -1,0 +1,85 @@
+Omega vs FTLC Benchmark Suite (omega-vs-ftlc)
+Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+Project: omega-vs-ftlc (companion benchmark suite for https://interplane.io/drakestapleton/omega-mv)
+
+Licensor and rights holder: Drake Stapleton
+Official project contact for notices: drake@aienos.com
+License identifier: MIT
+License text: LICENSE
+
+Drake Stapleton releases the first-party code, benchmark implementations,
+chart generator, documentation, and verification artifacts in this repository
+under the MIT License.
+
+Separately licensed upstream projects, benchmark datasets, and external
+compilers referenced or tested by this suite retain their own licenses and
+copyright notices. This repository does not vendor upstream C/C++ libraries
+or incompatible code; external baselines are cloned and verified separately
+at reproduction time.
+
+UPSTREAM BENCHMARK AND COMPILER ATTRIBUTION
+-------------------------------------------
+This study compares Omega 2.1.0 against GCC and FTLC on workloads derived
+from Daniel Lemire's December 26, 2026 benchmark study ("A C++ compiler that
+is 40 times faster than GCC") and the following upstream open-source projects:
+
+1. FTLC (Fast C/C++ Compiler)
+   Upstream: https://github.com/rysana-os/ftlc
+   Copyright (c) 2026 Rysana, Inc.
+   License: MIT
+   Pinned commit tested: 17864652475cad8da4daf2b5b71571fd75eecd27 (v0.4.28)
+
+2. CRoaring (Roaring bitmaps in C and C++)
+   Upstream: https://github.com/RoaringBitmap/CRoaring
+   License: Dual-licensed Apache-2.0 OR MIT
+   Pinned commit tested: fdc494688420921a11ba9f241d344f42c7a92c4b
+
+3. streamvbyte (Fast integer compression in C)
+   Upstream: https://github.com/lemire/streamvbyte
+   License: Apache-2.0
+   Pinned commit tested: 6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+
+4. xor_singleheader (Xor and Binary Fuse filters)
+   Upstream: https://github.com/FastFilter/xor_singleheader
+   License: Apache-2.0
+   Pinned commit tested: 5426b7d84994ecf60e596fde8ae70bc1ae7a9720
+
+5. fastbase64 (Fast Base64 encoding and decoding)
+   Upstream: https://github.com/lemire/fastbase64
+   Copyright (c) 2015-2016, Wojciech Mula, Alfred Klomp, Daniel Lemire
+   License: BSD-2-Clause
+   Pinned commit tested: a2e0967dfcb8f0129ea45b9b24cc410e4cac117f
+
+6. fastmod (Fast 32-bit and 64-bit integer remainder and division)
+   Upstream: https://github.com/lemire/fastmod
+   License: Apache-2.0
+   Pinned commit tested: 1f3f5dc81e561a9b02a19a59cd577aa413799c96
+
+7. fast_float (Fast and exact decimal-to-binary floating-point parsing)
+   Upstream: https://github.com/fastfloat/fast_float
+   License: Dual/Triple-licensed Apache-2.0 OR MIT OR BSL-1.0
+   Pinned commit tested: 4cac4cd08c48fc7aa985136383734cbdbd3e3c11
+
+8. simdutf (Unicode validation and transcoding)
+   Upstream: https://github.com/simdutf/simdutf
+   License: Dual-licensed Apache-2.0 OR MIT
+   Pinned commit tested: 7f7fa3bb70c1e2ca1c883ca89ec3529df6003436
+
+9. simdjson (Parsing gigabytes of JSON per second)
+   Upstream: https://github.com/simdjson/simdjson
+   License: Dual-licensed Apache-2.0 OR MIT
+   Pinned commit tested: 200139f9d3086e2de3275b8af65ebbcd6b61e590
+
+10. Omega Systems Core (omega-mv)
+    Upstream: https://interplane.io/drakestapleton/omega-mv
+    Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+    License: MIT
+    Pinned compiler tested: Omega 2.1.0 (commit cfc914422c18f360aefca9f8a13630f96fbd0864)
+
+NAMES AND ATTRIBUTION
+---------------------
+M. Drake Stapleton coined AIEN (Artificial Intelligence Engineering Network)
+and Omegese. AIEN, AienOS, Aien, aienux, Interplane, Interplane Strand Exchange,
+Omega Helix, Omegese, HopBot and Omega Studio are trademarks or brand
+designations of M. Drake Stapleton. The software license does not grant
+trademark rights.

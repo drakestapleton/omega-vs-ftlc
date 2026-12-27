@@ -1,0 +1,16 @@
+#type	dual
+#eyebrow	COMPILER SELF-BUILD HEAD-TO-HEAD
+#title	Self-Build Throughput & Peak Memory Footprint
+#subtitle	Omega 2.1.0 (omc.om, 47.5k LOC) vs FTLC v0.4.28 (unity.cpp, 225k-244k LOC) vs g++/clang++/GCC 16.2 ref
+#panel1	Throughput (LOC/sec, higher is better)
+#panel2	Peak RSS (MB, lower is better)
+#footnote	Sources: results/spark-a64/self_build.tsv, results/cloud-x86_64/self_build.tsv, Lemire Dec 26 2026 GCC 16.2 ref | Verified 2026-12-27
+#series	Omega 2.1.0	#3987e5	FTLC v0.4.28	#d95926	GCC / Clang	#199e70
+Spark A64: Omega R6 (1c)	0	1391193	1,391,193 LOC/s (34 ms)	8.26	8.3 MB
+Spark A64: Omega R5 (1c)	0	1053683	1,053,683 LOC/s (45 ms)	5.98	6.0 MB
+Spark A64: FTLC (1c)	1	25410	25,410 LOC/s (8.87 s)	1305.41	1,305 MB
+Spark A64: FTLC (20c)	1	79979	79,979 LOC/s (2.82 s)	1660.65	1,661 MB
+Cloud x86: Omega Core (1c)	0	541847	541,847 LOC/s (88 ms)	7.14	7.1 MB
+Cloud x86: FTLC (1c)	1	12514	12,514 LOC/s (19.47 s)	1403.88	1,404 MB
+Cloud x86: g++ 13.3 (1c)	2	NA	FAIL (needs GCC 14+)	3158.88	3,159 MB (pre-fail)
+Ref (Lemire): GCC 16.2 (1c)	2	467	467 LOC/s (483 s)	7096.32	7,096 MB (6.93 GB)

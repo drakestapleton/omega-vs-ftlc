@@ -1,0 +1,13 @@
+#type	hbar
+#eyebrow	COMPILE SPEEDUP ACROSS PLATFORMS (1-CORE)
+#title	Compile Speedup vs GCC -O3 (Higher Is Faster)
+#subtitle	Core 8 total build (Track B Omega vs FTLC v0.4.28 vs GCC -O3 -march=native) and Track A identical C99
+#unit	Speedup vs GCC -O3 (x)
+#footnote	Sources: results/spark-a64/{baseline_c_cpp,track_a_c,track_b_*}.tsv, results/cloud-x86_64/*, results/imac-x86_64/ | Verified 2026-12-27
+#ref	1.00	GCC -O3 (1.0x)
+#series	Omega 2.1.0	#3987e5	FTLC v0.4.28 (-j 1)	#d95926
+Spark A64 Core 8 (PHYSICAL)	468.83	468.8x (54.2 ms, 8/8)	29.59	29.6x (4/8 pass; 4 NEON fail)
+Cloud x86-64 Core 8 (VM)	305.43	305.4x (120.3 ms, 8/8)	20.16	20.2x (1.82 s, 8/8)
+Spark A64 Track A C99 (5)	10.28	10.3x (23.6 ms, 2.9 MB)	8.31	8.3x (29.2 ms, 16.8 MB)
+Cloud x86-64 Track A C99 (5)	15.97	16.0x (23.4 ms, 2.6 MB)	10.38	10.4x (36.0 ms, 18.0 MB)
+iMac x86-64 (PHYSICAL_AIENUX)	NA	PASS bare-metal (no clock)	NA	BLOCKED_OPERATOR (no Linux)

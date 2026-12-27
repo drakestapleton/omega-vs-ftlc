@@ -1,0 +1,1258 @@
+om2
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
+note Pure Seeded Omega 2.1.0 SIMD UTF-8 validator, UTF-8->UTF-16LE transcoder, and Base64 codec.
+note Uses native 128-bit SIMD (NEON on AArch64 / SSE2 on x86-64) v16u8 vadd+vaddv ASCII detection
+note and vaddwl/vaddwh widening, plus full RFC 3629 strict multibyte validation.
+
+global g_u8 uchar 2621440
+global g_u16 ushort 2621440
+global g_b64 uchar 65536
+global enc_pair ushort 4096
+global dec_all uint 1024
+
+global enc_lut uchar 64
+global g_bin uchar 65536
+global g_dec uchar 65536
+global g_dir uchar 512
+global g_path uchar 1024
+global g_out uchar 1024
+global g_outpos ulong 1
+global g_err ulong 1
+
+text def_dir "/home/drakestapleton/work/ftlc-bench-env/data/utf8_corpus"
+text b64_alpha "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+text hex_chars "0123456789abcdef"
+text flag_st "--selftest"
+
+note ============ Output helpers ============
+fn out_byte c uchar to void
+p = get g_outpos 0
+if lt p 1024
+  put g_out p c
+  put g_outpos 0 add p 1
+end
+end
+
+fn out_flush to void
+p = get g_outpos 0
+if gt p 0
+  w = write 1 g_out 0 p
+  put g_outpos 0 0
+end
+end
+
+fn out_str s view uchar * to void
+n = len s
+i = ulong 0
+while lt i n bound 512
+  out_byte get s i
+  i = add i 1
+end
+end
+
+fn out_u64 v ulong to void
+buf = new uchar 24 0
+if eq v 0
+  out_byte uchar 48
+  ret
+end
+n = ulong 0
+x = v
+while gt x 0 bound 24
+  q = div x 10
+  r = sub x mul q 10
+  put buf n uchar add 48 r
+  n = add n 1
+  x = q
+end
+while gt n 0 bound 24
+  n = sub n 1
+  out_byte get buf n
+end
+end
+
+fn out_hex64 v ulong to void
+out_byte uchar 48
+out_byte uchar 120
+i = ulong 0
+while lt i 16 bound 16
+  sh = sub 60 mul i 4
+  nib = and shr v sh 15
+  out_byte get hex_chars nib
+  i = add i 1
+end
+end
+
+fn out_fixed2 num ulong den ulong to void
+if eq den 0
+  out_u64 0
+  ret
+end
+scaled = div mul num 100 den
+whole = div scaled 100
+frac = sub scaled mul whole 100
+out_u64 whole
+out_byte uchar 46
+if lt frac 10
+  out_byte uchar 48
+end
+out_u64 frac
+end
+
+note ============ SIMD ASCII validator (32 bytes/iter via v16u8 vadd+vaddv) ============
+note Theorem: for unsigned bytes b_k in [0,255], sum((b_k + b_k) mod 256) == 2*sum(b_k)
+note if and only if every byte b_k < 128 (each byte >= 128 strictly subtracts 256).
+fn validate_ascii n ulong to ulong
+if gt n 2621440
+  ret 0
+end
+i = ulong 0
+if ge n 32
+  lim32 = sub n 31
+  while lt i lim32 bound 2621440
+    v0 = vload v16u8 g_u8 i
+    v1 = vload v16u8 g_u8 add i 16
+    s0 = ulong vaddv v0
+    s1 = ulong vaddv v1
+    d0 = ulong vaddv vadd v0 v0
+    d1 = ulong vaddv vadd v1 v1
+    if ne add d0 d1 shl add s0 s1 1
+      ret 0
+    end
+    i = add i 32
+  end
+end
+if ge sub n i 16
+  v = vload v16u8 g_u8 i
+  if ne ulong vaddv vadd v v shl ulong vaddv v 1
+    ret 0
+  end
+  i = add i 16
+end
+while lt i n bound 32
+  if ge ulong get g_u8 i 128
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+note ============ Hybrid SIMD + Fast Tight RFC 3629 UTF-8 Validator ============
+fn validate_utf8 n ulong to ulong
+if gt n 2621440
+  ret 0
+end
+i = ulong 0
+while lt i n bound 2621440
+  b0 = ulong get g_u8 i
+  if lt b0 128
+    if ge sub n i 32
+      if lt ulong get g_u8 add i 1 128
+        lim32 = sub n 31
+        while lt i lim32 bound 2621440
+          v0 = vload v16u8 g_u8 i
+          v1 = vload v16u8 g_u8 add i 16
+          s0 = ulong vaddv v0
+          s1 = ulong vaddv v1
+          d0 = ulong vaddv vadd v0 v0
+          d1 = ulong vaddv vadd v1 v1
+          if eq add d0 d1 shl add s0 s1 1
+            i = add i 32
+          else
+            break
+          end
+        end
+      end
+    end
+    while lt i n bound 2621440
+      if lt ulong get g_u8 i 128
+        i = add i 1
+      else
+        break
+      end
+    end
+  else
+    note Tight non-ASCII run: stay in multibyte validation until ASCII byte
+    while lt i n bound 2621440
+      b0 = ulong get g_u8 i
+      if lt b0 128
+        break
+      end
+      if lt b0 0xc2
+        ret 0
+      end
+      if lt b0 0xe0
+        if ge add i 1 n
+          ret 0
+        end
+        b1 = ulong get g_u8 add i 1
+        if ne and b1 0xc0 0x80
+          ret 0
+        end
+        i = add i 2
+      else
+        if lt b0 0xf0
+          if ge add i 2 n
+            ret 0
+          end
+          b1 = ulong get g_u8 add i 1
+          b2 = ulong get g_u8 add i 2
+          if or ne and b1 0xc0 0x80 ne and b2 0xc0 0x80
+            ret 0
+          end
+          if and eq b0 0xe0 lt b1 0xa0
+            ret 0
+          end
+          if and eq b0 0xed gt b1 0x9f
+            ret 0
+          end
+          i = add i 3
+        else
+          if le b0 0xf4
+            if ge add i 3 n
+              ret 0
+            end
+            b1 = ulong get g_u8 add i 1
+            b2 = ulong get g_u8 add i 2
+            b3 = ulong get g_u8 add i 3
+            if or ne and b1 0xc0 0x80 or ne and b2 0xc0 0x80 ne and b3 0xc0 0x80
+              ret 0
+            end
+            if and eq b0 0xf0 lt b1 0x90
+              ret 0
+            end
+            if and eq b0 0xf4 gt b1 0x8f
+              ret 0
+            end
+            i = add i 4
+          else
+            ret 0
+          end
+        end
+      end
+    end
+  end
+end
+ret 1
+end
+
+note ============ Hybrid SIMD + Strict RFC 3629 UTF-8 -> UTF-16LE Transcoder ============
+note Returns number of UTF-16 code units written to g_u16; sets g_err[0] = 0 on valid, 1 on invalid.
+fn utf8_to_utf16le n ulong to ulong
+if gt n 2621440
+  put g_err 0 1
+  ret 0
+end
+z16 = vsplat v8u16 0
+i = ulong 0
+o = ulong 0
+while lt i n bound 2621440
+  b0 = ulong get g_u8 i
+  if lt b0 128
+    if ge sub n i 16
+      if lt ulong get g_u8 add i 1 128
+        lim16 = sub n 15
+        while lt i lim16 bound 2621440
+          v = vload v16u8 g_u8 i
+          s = ulong vaddv v
+          d = ulong vaddv vadd v v
+          if eq d shl s 1
+            lo = vaddwl z16 v
+            hi = vaddwh z16 v
+            vstore g_u16 o lo
+            vstore g_u16 add o 8 hi
+            i = add i 16
+            o = add o 16
+          else
+            break
+          end
+        end
+      end
+    end
+    while lt i n bound 2621440
+      c = ulong get g_u8 i
+      if lt c 128
+        put g_u16 o ushort c
+        i = add i 1
+        o = add o 1
+      else
+        break
+      end
+    end
+  else
+    if lt b0 0xc2
+      put g_err 0 1
+      ret 0
+    end
+    if lt b0 0xe0
+      if ge add i 1 n
+        put g_err 0 1
+        ret 0
+      end
+      b1 = ulong get g_u8 add i 1
+      if ne and b1 0xc0 0x80
+        put g_err 0 1
+        ret 0
+      end
+      cp = or shl and b0 0x1f 6 and b1 0x3f
+      put g_u16 o ushort cp
+      i = add i 2
+      o = add o 1
+    else
+      if lt b0 0xf0
+        if ge add i 2 n
+          put g_err 0 1
+          ret 0
+        end
+        b1 = ulong get g_u8 add i 1
+        b2 = ulong get g_u8 add i 2
+        if or ne and b1 0xc0 0x80 ne and b2 0xc0 0x80
+          put g_err 0 1
+          ret 0
+        end
+        if and eq b0 0xe0 lt b1 0xa0
+          put g_err 0 1
+          ret 0
+        end
+        if and eq b0 0xed gt b1 0x9f
+          put g_err 0 1
+          ret 0
+        end
+        cp = or shl and b0 0x0f 12 or shl and b1 0x3f 6 and b2 0x3f
+        put g_u16 o ushort cp
+        i = add i 3
+        o = add o 1
+      else
+        if le b0 0xf4
+          if ge add i 3 n
+            put g_err 0 1
+            ret 0
+          end
+          b1 = ulong get g_u8 add i 1
+          b2 = ulong get g_u8 add i 2
+          b3 = ulong get g_u8 add i 3
+          if or ne and b1 0xc0 0x80 or ne and b2 0xc0 0x80 ne and b3 0xc0 0x80
+            put g_err 0 1
+            ret 0
+          end
+          if and eq b0 0xf0 lt b1 0x90
+            put g_err 0 1
+            ret 0
+          end
+          if and eq b0 0xf4 gt b1 0x8f
+            put g_err 0 1
+            ret 0
+          end
+          cp = or shl and b0 0x07 18 or shl and b1 0x3f 12 or shl and b2 0x3f 6 and b3 0x3f
+          cp = sub cp 0x10000
+          put g_u16 o ushort or 0xd800 shr cp 10
+          put g_u16 add o 1 ushort or 0xdc00 and cp 0x3ff
+          i = add i 4
+          o = add o 2
+        else
+          put g_err 0 1
+          ret 0
+        end
+      end
+    end
+  end
+end
+put g_err 0 0
+ret o
+end
+
+note ============ FNV-1a over UTF-16LE bytes of g_u16[0..n16-1] ============
+fn fnv_u16le n16 ulong to ulong
+if gt n16 2621440
+  ret 0
+end
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n16 bound 2621440
+  u = ulong get g_u16 i
+  h = mul xor h and u 255 p
+  h = mul xor h shr u 8 p
+  i = add i 1
+end
+ret h
+end
+
+note ============ Base64 codec (matching simdutf_bench.cpp 32 KiB workload) ============
+fn init_b64 to void
+i = ulong 0
+while lt i 1024 bound 1024
+  put dec_all i uint 0x80000000
+  i = add i 1
+end
+k = ulong 0
+while lt k 64 bound 64
+  ch = get b64_alpha k
+  put enc_lut k ch
+  c = ulong ch
+  put dec_all c uint shl k 18
+  put dec_all add c 256 uint shl k 12
+  put dec_all add c 512 uint shl k 6
+  put dec_all add c 768 uint k
+  k = add k 1
+end
+a = ulong 0
+while lt a 64 bound 64
+  ca = ulong get enc_lut a
+  b = ulong 0
+  while lt b 64 bound 64
+    cb = ulong get enc_lut b
+    put enc_pair or shl a 6 b ushort or ca shl cb 8
+    b = add b 1
+  end
+  a = add a 1
+end
+end
+
+fn b64_encode n ulong to ulong
+if gt n 49152
+  ret 0
+end
+i = ulong 0
+j = ulong 0
+m4095 = ulong 4095
+m255 = ulong 255
+m63 = ulong 63
+if ge n 6
+  lim6 = sub n 5
+  while lt i lim6 bound 49152
+    b0 = ulong get g_bin i
+    b1 = ulong get g_bin add i 1
+    b2 = ulong get g_bin add i 2
+    p0 = ulong get enc_pair or shl b0 4 shr b1 4
+    p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+    put g_b64 j uchar and p0 m255
+    put g_b64 add j 1 uchar shr p0 8
+    put g_b64 add j 2 uchar and p1 m255
+    put g_b64 add j 3 uchar shr p1 8
+    b0 = ulong get g_bin add i 3
+    b1 = ulong get g_bin add i 4
+    b2 = ulong get g_bin add i 5
+    p0 = ulong get enc_pair or shl b0 4 shr b1 4
+    p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+    put g_b64 add j 4 uchar and p0 m255
+    put g_b64 add j 5 uchar shr p0 8
+    put g_b64 add j 6 uchar and p1 m255
+    put g_b64 add j 7 uchar shr p1 8
+    i = add i 6
+    j = add j 8
+  end
+end
+if ge sub n i 3
+  b0 = ulong get g_bin i
+  b1 = ulong get g_bin add i 1
+  b2 = ulong get g_bin add i 2
+  p0 = ulong get enc_pair or shl b0 4 shr b1 4
+  p1 = ulong get enc_pair and or shl b1 8 b2 m4095
+  put g_b64 j uchar and p0 m255
+  put g_b64 add j 1 uchar shr p0 8
+  put g_b64 add j 2 uchar and p1 m255
+  put g_b64 add j 3 uchar shr p1 8
+  i = add i 3
+  j = add j 4
+end
+rmn = sub n i
+if eq rmn 1
+  b0 = ulong get g_bin i
+  put g_b64 j get enc_lut shr b0 2
+  put g_b64 add j 1 get enc_lut and shl b0 4 m63
+  put g_b64 add j 2 uchar 61
+  put g_b64 add j 3 uchar 61
+  j = add j 4
+else
+  if eq rmn 2
+    b0 = ulong get g_bin i
+    b1 = ulong get g_bin add i 1
+    v = or shl b0 8 b1
+    put g_b64 j get enc_lut shr v 10
+    put g_b64 add j 1 get enc_lut and shr v 4 m63
+    put g_b64 add j 2 get enc_lut and shl v 2 m63
+    put g_b64 add j 3 uchar 61
+    j = add j 4
+  end
+end
+ret j
+end
+
+fn b64_decode n ulong to ulong
+if eq n 0
+  put g_err 0 0
+  ret 0
+end
+if or ne and n 3 0 gt n 65536
+  put g_err 0 1
+  ret 0
+end
+err = uint 0
+i = ulong 0
+j = ulong 0
+m255 = uint 255
+lim = sub n 4
+if ge lim 8
+  lim8 = sub lim 4
+  while lt i lim8 bound 65536
+    w = get dec_all ulong get g_b64 i
+    w = or w get dec_all add 256 ulong get g_b64 add i 1
+    w = or w get dec_all add 512 ulong get g_b64 add i 2
+    w = or w get dec_all add 768 ulong get g_b64 add i 3
+    err = or err w
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    put g_dec add j 2 uchar and w m255
+    w2 = get dec_all ulong get g_b64 add i 4
+    w2 = or w2 get dec_all add 256 ulong get g_b64 add i 5
+    w2 = or w2 get dec_all add 512 ulong get g_b64 add i 6
+    w2 = or w2 get dec_all add 768 ulong get g_b64 add i 7
+    err = or err w2
+    put g_dec add j 3 uchar and shr w2 16 m255
+    put g_dec add j 4 uchar and shr w2 8 m255
+    put g_dec add j 5 uchar and w2 m255
+    i = add i 8
+    j = add j 6
+  end
+end
+while lt i lim bound 65536
+  w = get dec_all ulong get g_b64 i
+  w = or w get dec_all add 256 ulong get g_b64 add i 1
+  w = or w get dec_all add 512 ulong get g_b64 add i 2
+  w = or w get dec_all add 768 ulong get g_b64 add i 3
+  err = or err w
+  put g_dec j uchar and shr w 16 m255
+  put g_dec add j 1 uchar and shr w 8 m255
+  put g_dec add j 2 uchar and w m255
+  i = add i 4
+  j = add j 3
+end
+c0 = ulong get g_b64 i
+c1 = ulong get g_b64 add i 1
+c2 = ulong get g_b64 add i 2
+c3 = ulong get g_b64 add i 3
+v0 = get dec_all c0
+v1 = get dec_all add 256 c1
+err = or err or v0 v1
+if eq c3 61
+  if eq c2 61
+    if ne and v1 uint 0xf000 uint 0
+      err = or err uint 0x80000000
+    end
+    w = or v0 v1
+    put g_dec j uchar and shr w 16 m255
+    j = add j 1
+  else
+    v2 = get dec_all add 512 c2
+    err = or err v2
+    if ne and v2 uint 0xc0 uint 0
+      err = or err uint 0x80000000
+    end
+    w = or or v0 v1 v2
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    j = add j 2
+  end
+else
+  if eq c2 61
+    err = or err uint 0x80000000
+  else
+    v2 = get dec_all add 512 c2
+    v3 = get dec_all add 768 c3
+    w = or or v0 v1 or v2 v3
+    err = or err w
+    put g_dec j uchar and shr w 16 m255
+    put g_dec add j 1 uchar and shr w 8 m255
+    put g_dec add j 2 uchar and w m255
+    j = add j 3
+  end
+end
+if ne and err uint 0x80000000 uint 0
+  put g_err 0 1
+  ret 0
+end
+put g_err 0 0
+ret j
+end
+
+fn fnv_b64 n ulong to ulong
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n bound 65536
+  h = mul xor h ulong get g_b64 i p
+  i = add i 1
+end
+ret h
+end
+
+fn fnv_dec n ulong to ulong
+h = ulong 14695981039346656037
+p = ulong 1099511628211
+i = ulong 0
+while lt i n bound 65536
+  h = mul xor h ulong get g_dec i p
+  i = add i 1
+end
+ret h
+end
+
+note ============ Self-test harness ============
+fn st_reject n ulong to ulong
+v = validate_utf8 n
+u = utf8_to_utf16le n
+if and eq v 0 ne get g_err 0 0
+  ret 1
+end
+ret 0
+end
+
+fn st_accept n ulong expect_u16 ulong to ulong
+v = validate_utf8 n
+u = utf8_to_utf16le n
+if and eq v 1 and eq get g_err 0 0 eq u expect_u16
+  ret 1
+end
+ret 0
+end
+
+text m_st_pass "SELFTEST PASS "
+text m_st_fail "SELFTEST FAIL "
+text m_slash "/"
+
+fn run_selftest to int
+pass = ulong 0
+total = ulong 0
+
+note 1. Pure ASCII 64 bytes -> validate_ascii=1, validate_utf8=1, utf8_to_utf16le=64
+total = add total 1
+i = ulong 0
+while lt i 64 bound 64
+  put g_u8 i uchar add 32 i
+  i = add i 1
+end
+u = utf8_to_utf16le 64
+ok1 = ulong 1
+if or ne validate_ascii 64 1 or ne validate_utf8 64 1 or ne get g_err 0 0 ne u 64
+  ok1 = ulong 0
+else
+  i = ulong 0
+  while lt i 64 bound 64
+    if ne ulong get g_u16 i add 32 i
+      ok1 = ulong 0
+    end
+    i = add i 1
+  end
+end
+pass = add pass ok1
+
+note 2. High byte at every offset 0..35 rejected by validate_ascii
+total = add total 1
+oka = ulong 1
+pos = ulong 0
+while lt pos 36 bound 36
+  i = ulong 0
+  while lt i 36 bound 36
+    put g_u8 i uchar 65
+    i = add i 1
+  end
+  put g_u8 pos uchar 128
+  if ne validate_ascii 36 0
+    oka = ulong 0
+  end
+  pos = add pos 1
+end
+pass = add pass oka
+
+note 3. Valid 2-byte U+00E9 (C3 A9), U+0080 (C2 80), U+07FF (DF BF)
+total = add total 1
+put g_u8 0 uchar 0xc3
+put g_u8 1 uchar 0xa9
+if and eq st_accept 2 1 1 eq ulong get g_u16 0 0x00e9
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xc2
+put g_u8 1 uchar 0x80
+if and eq st_accept 2 1 1 eq ulong get g_u16 0 0x0080
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xdf
+put g_u8 1 uchar 0xbf
+if and eq st_accept 2 1 1 eq ulong get g_u16 0 0x07ff
+  pass = add pass 1
+end
+
+note 4. Valid 3-byte U+0800 (E0 A0 80), U+20AC (E2 82 AC), U+D7FF (ED 9F BF), U+E000 (EE 80 80), U+FFFF (EF BF BF)
+total = add total 1
+put g_u8 0 uchar 0xe0
+put g_u8 1 uchar 0xa0
+put g_u8 2 uchar 0x80
+if and eq st_accept 3 1 1 eq ulong get g_u16 0 0x0800
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xe2
+put g_u8 1 uchar 0x82
+put g_u8 2 uchar 0xac
+if and eq st_accept 3 1 1 eq ulong get g_u16 0 0x20ac
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xed
+put g_u8 1 uchar 0x9f
+put g_u8 2 uchar 0xbf
+if and eq st_accept 3 1 1 eq ulong get g_u16 0 0xd7ff
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xee
+put g_u8 1 uchar 0x80
+put g_u8 2 uchar 0x80
+if and eq st_accept 3 1 1 eq ulong get g_u16 0 0xe000
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xef
+put g_u8 1 uchar 0xbf
+put g_u8 2 uchar 0xbf
+if and eq st_accept 3 1 1 eq ulong get g_u16 0 0xffff
+  pass = add pass 1
+end
+
+note 5. Valid 4-byte U+10000 (F0 90 80 80 -> D800 DC00), U+1F600 (F0 9F 98 80 -> D83D DE00), U+10FFFF (F4 8F BF BF -> DBFF DFFF)
+total = add total 1
+put g_u8 0 uchar 0xf0
+put g_u8 1 uchar 0x90
+put g_u8 2 uchar 0x80
+put g_u8 3 uchar 0x80
+if and eq st_accept 4 2 1 and eq ulong get g_u16 0 0xd800 eq ulong get g_u16 1 0xdc00
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xf0
+put g_u8 1 uchar 0x9f
+put g_u8 2 uchar 0x98
+put g_u8 3 uchar 0x80
+if and eq st_accept 4 2 1 and eq ulong get g_u16 0 0xd83d eq ulong get g_u16 1 0xde00
+  pass = add pass 1
+end
+total = add total 1
+put g_u8 0 uchar 0xf4
+put g_u8 1 uchar 0x8f
+put g_u8 2 uchar 0xbf
+put g_u8 3 uchar 0xbf
+if and eq st_accept 4 2 1 and eq ulong get g_u16 0 0xdbff eq ulong get g_u16 1 0xdfff
+  pass = add pass 1
+end
+
+note 6. Overlong rejections: C0 80, C1 BF, E0 80 80, E0 9F BF, F0 80 80 80, F0 8F BF BF
+total = add total 1
+put g_u8 0 uchar 0xc0
+put g_u8 1 uchar 0x80
+pass = add pass st_reject 2
+
+total = add total 1
+put g_u8 0 uchar 0xc1
+put g_u8 1 uchar 0xbf
+pass = add pass st_reject 2
+
+total = add total 1
+put g_u8 0 uchar 0xe0
+put g_u8 1 uchar 0x80
+put g_u8 2 uchar 0x80
+pass = add pass st_reject 3
+
+total = add total 1
+put g_u8 0 uchar 0xe0
+put g_u8 1 uchar 0x9f
+put g_u8 2 uchar 0xbf
+pass = add pass st_reject 3
+
+total = add total 1
+put g_u8 0 uchar 0xf0
+put g_u8 1 uchar 0x80
+put g_u8 2 uchar 0x80
+put g_u8 3 uchar 0x80
+pass = add pass st_reject 4
+
+total = add total 1
+put g_u8 0 uchar 0xf0
+put g_u8 1 uchar 0x8f
+put g_u8 2 uchar 0xbf
+put g_u8 3 uchar 0xbf
+pass = add pass st_reject 4
+
+note 7. UTF-16 surrogates rejected: ED A0 80 (U+D800), ED BF BF (U+DFFF)
+total = add total 1
+put g_u8 0 uchar 0xed
+put g_u8 1 uchar 0xa0
+put g_u8 2 uchar 0x80
+pass = add pass st_reject 3
+
+total = add total 1
+put g_u8 0 uchar 0xed
+put g_u8 1 uchar 0xbf
+put g_u8 2 uchar 0xbf
+pass = add pass st_reject 3
+
+note 8. Above U+10FFFF rejected: F4 90 80 80, F5 80 80 80, FE, FF
+total = add total 1
+put g_u8 0 uchar 0xf4
+put g_u8 1 uchar 0x90
+put g_u8 2 uchar 0x80
+put g_u8 3 uchar 0x80
+pass = add pass st_reject 4
+
+total = add total 1
+put g_u8 0 uchar 0xf5
+put g_u8 1 uchar 0x80
+put g_u8 2 uchar 0x80
+put g_u8 3 uchar 0x80
+pass = add pass st_reject 4
+
+total = add total 1
+put g_u8 0 uchar 0xfe
+pass = add pass st_reject 1
+
+total = add total 1
+put g_u8 0 uchar 0xff
+pass = add pass st_reject 1
+
+note 9. Stray continuation & truncated sequences rejected
+total = add total 1
+put g_u8 0 uchar 0x80
+pass = add pass st_reject 1
+
+total = add total 1
+put g_u8 0 uchar 0xc2
+pass = add pass st_reject 1
+
+total = add total 1
+put g_u8 0 uchar 0xe2
+put g_u8 1 uchar 0x82
+pass = add pass st_reject 2
+
+total = add total 1
+put g_u8 0 uchar 0xf0
+put g_u8 1 uchar 0x9f
+put g_u8 2 uchar 0x98
+pass = add pass st_reject 3
+
+note 10. Base64 32 KiB bit-exact parity + invalid rejection
+total = add total 1
+x = ulong 0x9e3779b97f4a7c15
+i = ulong 0
+while lt i 32768 bound 32768
+  x = xor x shl x 13
+  x = xor x shr x 7
+  x = xor x shl x 17
+  put g_bin i uchar and x 255
+  i = add i 1
+end
+bl = b64_encode 32768
+dl = b64_decode bl
+if and eq bl 43692 and eq dl 32768 and eq get g_err 0 0 and eq fnv_b64 bl ulong 0xdc1e97e76a5972fc eq fnv_dec dl ulong 0xe35829061d5e46ab
+  pass = add pass 1
+end
+
+total = add total 1
+put g_b64 0 uchar 65
+put g_b64 1 uchar 61
+put g_b64 2 uchar 65
+put g_b64 3 uchar 65
+d2 = b64_decode 4
+if ne get g_err 0 0
+  pass = add pass 1
+end
+
+if eq pass total
+  out_str m_st_pass
+else
+  out_str m_st_fail
+end
+out_u64 pass
+out_str m_slash
+out_u64 total
+out_byte uchar 10
+out_flush
+if eq pass total
+  ret 0
+end
+ret 1
+end
+
+note ============ Corpus runner (all 28 files in utf8_corpus) ============
+global acc_v8_b ulong 1
+global acc_v8_ns ulong 1
+global acc_va_b ulong 1
+global acc_va_ns ulong 1
+global acc_t16_b ulong 1
+global acc_t16_ns ulong 1
+global acc_files ulong 1
+global acc_valid ulong 1
+global acc_ascii ulong 1
+global acc_tot_u8 ulong 1
+global acc_tot_u16 ulong 1
+global acc_fnv_xor ulong 1
+global acc_sink ulong 1
+
+fn run_one_file dlen ulong fname view uchar * to ulong
+plen = dlen
+i = ulong 0
+while lt i dlen bound 512
+  put g_path i get g_dir i
+  i = add i 1
+end
+put g_path plen uchar 47
+plen = add plen 1
+fnl = len fname
+i = ulong 0
+while lt i fnl bound 256
+  put g_path add plen i get fname i
+  i = add i 1
+end
+plen = add plen fnl
+
+fd = fopen g_path 0 plen int 0 int 0
+if lt fd 0
+  ret 0
+end
+tot = ulong 0
+reading = true
+while reading bound 4096
+  rmn = sub 2621400 tot
+  if eq rmn 0
+    reading = false
+  else
+    k = read int fd g_u8 tot rmn
+    if le k 0
+      reading = false
+    else
+      tot = add tot ulong k
+    end
+  end
+end
+cl = fclose int fd
+if lt tot 1024
+  ret 0
+end
+
+v8 = validate_utf8 tot
+va = validate_ascii tot
+u16len = utf8_to_utf16le tot
+if or eq v8 0 ne get g_err 0 0
+  ret 0
+end
+h = fnv_u16le u16len
+
+put acc_files 0 add get acc_files 0 1
+put acc_valid 0 add get acc_valid 0 v8
+put acc_ascii 0 add get acc_ascii 0 va
+put acc_tot_u8 0 add get acc_tot_u8 0 tot
+put acc_tot_u16 0 add get acc_tot_u16 0 u16len
+put acc_fnv_xor 0 xor get acc_fnv_xor 0 h
+
+iters = div ulong 50000000 tot
+if lt iters 2
+  iters = ulong 2
+end
+sink = get acc_sink 0
+
+note Warmup
+w = ulong 0
+while lt w 4 bound 4
+  sink = add sink validate_utf8 tot
+  sink = add sink utf8_to_utf16le tot
+  w = add w 1
+end
+
+note Time validate_utf8 (best of 3)
+best_v8 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 100000
+    sink = add sink validate_utf8 tot
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_v8
+    best_v8 = dt
+  end
+  tr = add tr 1
+end
+put acc_v8_b 0 add get acc_v8_b 0 mul tot iters
+put acc_v8_ns 0 add get acc_v8_ns 0 best_v8
+
+note Time validate_ascii on pure-ASCII files (matches simdutf_bench.cpp)
+if eq va 1
+  best_va = ulong 0xffffffffffffffff
+  tr = ulong 0
+  while lt tr 3 bound 3
+    t0 = monons
+    rep = ulong 0
+    while lt rep iters bound 100000
+      sink = add sink validate_ascii tot
+      rep = add rep 1
+    end
+    t1 = monons
+    dt = ulong sub t1 t0
+    if lt dt best_va
+      best_va = dt
+    end
+    tr = add tr 1
+  end
+  put acc_va_b 0 add get acc_va_b 0 mul tot iters
+  put acc_va_ns 0 add get acc_va_ns 0 best_va
+end
+
+note Time utf8_to_utf16le (best of 3)
+best_t16 = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep iters bound 100000
+    sink = add sink utf8_to_utf16le tot
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_t16
+    best_t16 = dt
+  end
+  tr = add tr 1
+end
+put acc_t16_b 0 add get acc_t16_b 0 mul tot iters
+put acc_t16_ns 0 add get acc_t16_ns 0 best_t16
+put acc_sink 0 sink
+ret 1
+end
+
+text f01 "Arabic-Lipsum.utf8.txt"
+text f02 "Chinese-Lipsum.utf8.txt"
+text f03 "Emoji-Lipsum.utf8.txt"
+text f04 "Hebrew-Lipsum.utf8.txt"
+text f05 "Hindi-Lipsum.utf8.txt"
+text f06 "Japanese-Lipsum.utf8.txt"
+text f07 "Korean-Lipsum.utf8.txt"
+text f08 "Latin-Lipsum.utf8.txt"
+text f09 "Russian-Lipsum.utf8.txt"
+text f10 "arabic.utf8.txt"
+text f11 "ascii_canada.utf8.txt"
+text f12 "chinese.utf8.txt"
+text f13 "czech.utf8.txt"
+text f14 "english.utf8.txt"
+text f15 "esperanto.utf8.txt"
+text f16 "french.utf8.txt"
+text f17 "german.utf8.txt"
+text f18 "greek.utf8.txt"
+text f19 "hebrew.utf8.txt"
+text f20 "hindi.utf8.txt"
+text f21 "japanese.utf8.txt"
+text f22 "korean.utf8.txt"
+text f23 "persan.utf8.txt"
+text f24 "portuguese.utf8.txt"
+text f25 "russian.utf8.txt"
+text f26 "thai.utf8.txt"
+text f27 "turkish.utf8.txt"
+text f28 "vietnamese.utf8.txt"
+
+fn str_eq_gdir s view uchar * n ulong to ulong
+if ne n len s
+  ret 0
+end
+i = ulong 0
+while lt i n bound 512
+  if ne get g_dir i get s i
+    ret 0
+  end
+  i = add i 1
+end
+ret 1
+end
+
+text m_v8 "simdutf/validate_utf8 "
+text m_va "simdutf/validate_ascii "
+text m_t16 "simdutf/utf8_to_utf16le "
+text m_b64e "simdutf/base64_encode "
+text m_b64d "simdutf/base64_decode "
+text m_gbs " GB/s\n"
+text m_chk "# corpus files="
+text m_val " valid="
+text m_asc " ascii="
+text m_u8 " total_u8="
+text m_u16 " total_u16="
+text m_fx " u16_fnv_xor="
+text m_b64c "# b64_32k b64_fnv="
+text m_decc " dec_fnv="
+text m_err_dir "ERROR: no corpus files loaded\n"
+
+fn main to int
+init_b64
+
+argc = argcnt
+dlen = ulong 0
+if gt argc 1
+  r = argread 1 g_dir 0 512
+  if lt r 0
+    ret 2
+  end
+  dlen = ulong r
+  if ne str_eq_gdir flag_st dlen 0
+    ret run_selftest
+  end
+else
+  dlen = len def_dir
+  i = ulong 0
+  while lt i dlen bound 512
+    put g_dir i get def_dir i
+    i = add i 1
+  end
+end
+
+c = ulong 0
+c = add c run_one_file dlen f01
+c = add c run_one_file dlen f02
+c = add c run_one_file dlen f03
+c = add c run_one_file dlen f04
+c = add c run_one_file dlen f05
+c = add c run_one_file dlen f06
+c = add c run_one_file dlen f07
+c = add c run_one_file dlen f08
+c = add c run_one_file dlen f09
+c = add c run_one_file dlen f10
+c = add c run_one_file dlen f11
+c = add c run_one_file dlen f12
+c = add c run_one_file dlen f13
+c = add c run_one_file dlen f14
+c = add c run_one_file dlen f15
+c = add c run_one_file dlen f16
+c = add c run_one_file dlen f17
+c = add c run_one_file dlen f18
+c = add c run_one_file dlen f19
+c = add c run_one_file dlen f20
+c = add c run_one_file dlen f21
+c = add c run_one_file dlen f22
+c = add c run_one_file dlen f23
+c = add c run_one_file dlen f24
+c = add c run_one_file dlen f25
+c = add c run_one_file dlen f26
+c = add c run_one_file dlen f27
+c = add c run_one_file dlen f28
+
+if eq c 0
+  out_str m_err_dir
+  out_flush
+  ret 2
+end
+
+note 32 KiB Base64 benchmark matching simdutf_bench.cpp
+x = ulong 0x9e3779b97f4a7c15
+i = ulong 0
+while lt i 32768 bound 32768
+  x = xor x shl x 13
+  x = xor x shr x 7
+  x = xor x shl x 17
+  put g_bin i uchar and x 255
+  i = add i 1
+end
+b64l = b64_encode 32768
+decl = b64_decode b64l
+b64f = fnv_b64 b64l
+decf = fnv_dec decl
+sink = get acc_sink 0
+w = ulong 0
+while lt w 20 bound 20
+  sink = add sink b64_encode 32768
+  sink = add sink b64_decode b64l
+  w = add w 1
+end
+
+best_be = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 3051 bound 3051
+    sink = add sink b64_encode 32768
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_be
+    best_be = dt
+  end
+  tr = add tr 1
+end
+
+best_bd = ulong 0xffffffffffffffff
+tr = ulong 0
+while lt tr 3 bound 3
+  t0 = monons
+  rep = ulong 0
+  while lt rep 3051 bound 3051
+    sink = add sink b64_decode b64l
+    rep = add rep 1
+  end
+  t1 = monons
+  dt = ulong sub t1 t0
+  if lt dt best_bd
+    best_bd = dt
+  end
+  tr = add tr 1
+end
+
+out_str m_v8
+out_fixed2 get acc_v8_b 0 get acc_v8_ns 0
+out_str m_gbs
+
+out_str m_va
+out_fixed2 get acc_va_b 0 get acc_va_ns 0
+out_str m_gbs
+
+out_str m_t16
+out_fixed2 get acc_t16_b 0 get acc_t16_ns 0
+out_str m_gbs
+
+out_str m_b64e
+out_fixed2 mul ulong 32768 ulong 3051 best_be
+out_str m_gbs
+
+out_str m_b64d
+out_fixed2 mul b64l ulong 3051 best_bd
+out_str m_gbs
+
+out_str m_chk
+out_u64 get acc_files 0
+out_str m_val
+out_u64 get acc_valid 0
+out_str m_asc
+out_u64 get acc_ascii 0
+out_str m_u8
+out_u64 get acc_tot_u8 0
+out_str m_u16
+out_u64 get acc_tot_u16 0
+out_str m_fx
+out_hex64 get acc_fnv_xor 0
+out_byte uchar 10
+
+out_str m_b64c
+out_hex64 b64f
+out_str m_decc
+out_hex64 decf
+out_byte uchar 10
+out_flush
+
+if eq sink 42
+  ret 99
+end
+ret 0
+end

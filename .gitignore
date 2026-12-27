@@ -1,0 +1,23 @@
+# Build outputs and temporary artifacts
+build/
+out/
+tmp/
+*.o
+*.a
+*.so
+*.bin
+*.elf
+*.out
+*.tmp
+*.log
+
+# External downloaded datasets and compiler caches
+/data/
+/bench-data/
+.ftlc-cache/
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+*~

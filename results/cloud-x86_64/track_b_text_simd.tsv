@@ -1,0 +1,19 @@
+kernel	workload	compile_ms_med5	maxrss_kb	bin_bytes	bin_sha256	selftest	metric_unit	best_of_3	checksum_sink	parity
+fast_float	fast_float/canada	16.04	2444	37993	265b25c124e5ba254fc2e1bed3f85edc62ea65b10e6983f256e56d5e8a8ce270	PASS 35/35 (rc=0)	MB/s	171.23	max_bits=0x4054c749be8ff330 xor=0x8030ae2ee7885824 fnv=0x0c342bd83ba25019 count=111126 volume=2027678	PASS
+fast_float	fast_float/canada	16.04	2444	37993	265b25c124e5ba254fc2e1bed3f85edc62ea65b10e6983f256e56d5e8a8ce270	PASS 35/35 (rc=0)	Mfloat/s	9.84	max_bits=0x4054c749be8ff330 xor=0x8030ae2ee7885824 fnv=0x0c342bd83ba25019 count=111126 volume=2027678	PASS
+fastbase64	fastbase64/encode_32k	11.58	2316	19803	fe4c73c325f42cb298028c6e510136ad5e5a5c71e5abff7a9de7b7cb3db558ca	PASS 23/23 (rc=0)	GB/s	0.27	fnv=0xdc1e97e76a5972fc best_ns=117782	PASS
+fastbase64	fastbase64/decode_32k	11.58	2316	19803	fe4c73c325f42cb298028c6e510136ad5e5a5c71e5abff7a9de7b7cb3db558ca	PASS 23/23 (rc=0)	GB/s	0.60	fnv=0xe35829061d5e46ab best_ns=72721	PASS
+fastbase64	fastbase64/encode_256k	11.58	2316	19803	fe4c73c325f42cb298028c6e510136ad5e5a5c71e5abff7a9de7b7cb3db558ca	PASS 23/23 (rc=0)	GB/s	0.27	fnv=0xbc60dfbdc0de1d50 best_ns=953929	PASS
+fastbase64	fastbase64/decode_256k	11.58	2316	19803	fe4c73c325f42cb298028c6e510136ad5e5a5c71e5abff7a9de7b7cb3db558ca	PASS 23/23 (rc=0)	GB/s	0.60	fnv=0x76cd17faf84c671e best_ns=577950	PASS
+simdutf	simdutf/validate_utf8	14.51	2572	33370	609fff5bc2c681b6389885392f42d0ba26adc556fcc0b21b4f362ac5862c6a3a	PASS 31/31 (rc=0)	GB/s	0.31	files=28 valid=28 total_u8=7816327	PASS
+simdutf	simdutf/validate_ascii	14.51	2572	33370	609fff5bc2c681b6389885392f42d0ba26adc556fcc0b21b4f362ac5862c6a3a	PASS 31/31 (rc=0)	GB/s	1.41	files=28 valid=28 ascii=2 total_u8=7816327	PASS
+simdutf	simdutf/utf8_to_utf16le	14.51	2572	33370	609fff5bc2c681b6389885392f42d0ba26adc556fcc0b21b4f362ac5862c6a3a	PASS 31/31 (rc=0)	GB/s	0.29	total_u16=6657988 u16_fnv_xor=0x4c22f580bb0f165b	PASS
+simdutf	simdutf/base64_encode	14.51	2572	33370	609fff5bc2c681b6389885392f42d0ba26adc556fcc0b21b4f362ac5862c6a3a	PASS 31/31 (rc=0)	GB/s	0.27	b64_fnv=0xdc1e97e76a5972fc	PASS
+simdutf	simdutf/base64_decode	14.51	2572	33370	609fff5bc2c681b6389885392f42d0ba26adc556fcc0b21b4f362ac5862c6a3a	PASS 31/31 (rc=0)	GB/s	0.55	dec_fnv=0xe35829061d5e46ab	PASS
+simdjson	twitter/structural_scan	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.33	tape=55263	EXACT
+simdjson	twitter/validate_json	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.33	valid=1 tape=55263	EXACT
+simdjson	twitter/partial_tweets	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.32	checksum=13693999927316416512 tweets=100	EXACT
+simdjson	twitter/minify	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.34	minified_bytes=466906	EXACT
+simdjson	citm_catalog/structural_scan	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.43	tape=135990	EXACT
+simdjson	citm_catalog/validate_json	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.43	valid=1 tape=135990	EXACT
+simdjson	citm_catalog/minify	21.13	2572	57255	58a81ca28508f77fe1270edd3ea12b545e2d0a0a3cba8d0d2f0fef803762702b	PASS 29/29 (rc=0)	GB/s	0.53	minified_bytes=500299 tape=135990	EXACT
