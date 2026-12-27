@@ -1,6 +1,6 @@
 # X Thread Draft (Quoting https://x.com/lemire/status/2136901692126118051)
 
-Verified on 2026-12-27 (UTC). Replace `<REPO_URL>` with the published `omega-vs-ftlc` Interplane/GitHub link once pushed.
+Verified on 2026-12-27 (UTC). Live public repository: https://github.com/drakestapleton/omega-vs-ftlc
 
 ## Post 1 (Quote Tweet of https://x.com/lemire/status/2136901692126118051)
 
@@ -12,7 +12,7 @@ We ran the same core 8 workloads + self-build comparing Omega 2.1.0 (MIT, 408-by
 - Peak RAM: <= 3.0 MB (vs 150-372 MB)
 - Test pass rate: 100% (1,887,584 checks) + 18/18 mutants killed
 
-Full receipts, charts & repro: <REPO_URL>
+Full receipts, charts & repro: https://github.com/drakestapleton/omega-vs-ftlc
 Compiler: https://interplane.io/drakestapleton/omega-mv
 
 ## Post 2 (Self-Build: LOC/s and Peak RAM)
@@ -67,4 +67,4 @@ Honest limits today:
 - GCC -O3 hand-tuned NEON/AVX-512 C/C++ libraries still beat Omega Track B on heavy vector pipelines (fast_float 2,289 vs 798 MB/s on Spark; simdjson 7.01 vs 1.79 GB/s; streamvbyte log decode 34.14 vs 2.67 GB/s).
 - Omega's x86-64 backend is currently scalar (no AVX2/AVX-512 codegen yet), and `--mode c` runs 1.8x-4.5x slower on tight Spark loops due to un-inlined safe bounds.
 
-Every win, loss, receipt TSV, and pure-Omega SVG chart is open MIT: <REPO_URL>
+Every win, loss, receipt TSV, and pure-Omega SVG chart is open MIT: https://github.com/drakestapleton/omega-vs-ftlc
