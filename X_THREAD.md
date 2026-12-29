@@ -13,7 +13,7 @@ We ran the same core 8 workloads + self-build comparing Omega 2.1.0 (MIT, 408-by
 - Test pass rate: 100% (1,887,584 checks) + 18/18 mutants killed
 
 Full receipts, charts & repro: https://github.com/drakestapleton/omega-vs-ftlc
-Compiler: https://interplane.io/drakestapleton/omega-mv
+Compiler: https://github.com/drakestapleton/omega-mv
 
 ## Post 2 (Self-Build: LOC/s and Peak RAM)
 

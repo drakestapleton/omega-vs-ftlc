@@ -6,7 +6,7 @@ Verified on 2026-12-27 (UTC).
 
 On December 26, 2026, Daniel Lemire published ["A C++ compiler that is 40 times faster than GCC"](https://lemire.me/blog/2026/12/26/a-c-compiler-that-is-40-times-faster-than-gcc/), testing [FTLC](https://github.com/rysana-os/ftlc) v0.4.24 against GCC 16.2 across 13 real C/C++ libraries. His takeaway was direct: 40x faster builds transform developer and AI-agent iteration loops, yet partial test passes and codegen regressions make FTLC too early to ship in production.
 
-This repository tests [Omega 2.1.0](https://interplane.io/drakestapleton/omega-mv) (a single-binary, zero-dependency, MIT-licensed compiler grown from a 408-byte seed with a built-in `omega.agent.v1` JSON discovery interface) head-to-head against **FTLC v0.4.28** and **GCC 13.3 (`-O3 -march=native`)** across the core 8 workloads from Lemire's study, identical C99 files, full compiler self-builds, and mutation testing on three Linux/bare-metal targets:
+This repository tests [Omega 2.1.0](https://github.com/drakestapleton/omega-mv) (a single-binary, zero-dependency, MIT-licensed compiler grown from a 408-byte seed with a built-in `omega.agent.v1` JSON discovery interface) head-to-head against **FTLC v0.4.28** and **GCC 13.3 (`-O3 -march=native`)** across the core 8 workloads from Lemire's study, identical C99 files, full compiler self-builds, and mutation testing on three Linux/bare-metal targets:
 
 1. **Physical NVIDIA DGX Spark (`PHYSICAL`, AArch64 Grace Cortex-X925 @ 3.9 GHz)**
 2. **Physical Apple Intel iMac (`PHYSICAL_AIENUX`, Core i5-7500 @ 3.40 GHz running bare-metal Aienux; Linux suite `BLOCKED_OPERATOR`)**

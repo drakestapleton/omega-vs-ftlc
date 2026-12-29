@@ -1,6 +1,6 @@
 Omega vs FTLC Benchmark Suite (omega-vs-ftlc)
 Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
-Project: omega-vs-ftlc (companion benchmark suite for https://interplane.io/drakestapleton/omega-mv)
+Project: omega-vs-ftlc (companion benchmark suite for https://github.com/drakestapleton/omega-mv)
 
 Licensor and rights holder: Drake Stapleton
 Official project contact for notices: drake@aienos.com
@@ -71,7 +71,7 @@ is 40 times faster than GCC") and the following upstream open-source projects:
    Pinned commit tested: 200139f9d3086e2de3275b8af65ebbcd6b61e590
 
 10. Omega Systems Core (omega-mv)
-    Upstream: https://interplane.io/drakestapleton/omega-mv
+    Upstream: https://github.com/drakestapleton/omega-mv
     Copyright (c) 2026 Drake Stapleton <drake@aienos.com>
     License: MIT
     Pinned compiler tested: Omega 2.1.0 (commit cfc914422c18f360aefca9f8a13630f96fbd0864)
@@ -79,7 +79,7 @@ is 40 times faster than GCC") and the following upstream open-source projects:
 NAMES AND ATTRIBUTION
 ---------------------
 M. Drake Stapleton coined AIEN (Artificial Intelligence Engineering Network)
-and Omegese. AIEN, AienOS, Aien, aienux, Interplane, Interplane Strand Exchange,
+and Omegese. AIEN, AienOS, Aien, aienux,
 Omega Helix, Omegese, HopBot and Omega Studio are trademarks or brand
 designations of M. Drake Stapleton. The software license does not grant
 trademark rights.
